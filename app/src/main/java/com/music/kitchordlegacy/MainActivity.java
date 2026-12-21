@@ -27,6 +27,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Simple Android 4.4 local and online music player. */
 public class MainActivity extends Activity {
@@ -153,7 +155,7 @@ public class MainActivity extends Activity {
                         String fallback=null;int best=-1;
                         for(int i=0;i<formats.length();i++){
                             JSONObject f=formats.getJSONObject(i);String type=f.optString("type");String url=f.optString("url");
-                            if(type.startsWith("audio/mp4")&&url.length()>0){int rate=f.optInt("bitrate",0);if(rate>best){best=rate;fallback=url;}}
+                            if(type.startsWith("audio/mp4") && type.toLowerCase().contains("mp4a") && url.length()>0){int rate=f.optInt("bitrate",0);if(rate>best){best=rate;fallback=url;}}
                         }
                         if(fallback!=null)return fallback;
                     }
@@ -191,10 +193,26 @@ public class MainActivity extends Activity {
         releasePlayer();nowPlaying.setText(label);status.setText("Loading audio…");playPause.setText("WAIT");
         try{
             player=new MediaPlayer();player.setAudioStreamType(AudioManager.STREAM_MUSIC);
-            if(source.startsWith("content:"))player.setDataSource(this,Uri.parse(source));else player.setDataSource(source);
+            if(source.startsWith("content:")) {
+                player.setDataSource(this,Uri.parse(source));
+            } else {
+                Map<String,String> headers=new HashMap<String,String>();
+                headers.put("User-Agent","Mozilla/5.0 (Linux; Android 4.4) AppleWebKit/537.36 Chrome/80.0 Mobile Safari/537.36");
+                headers.put("Accept","*/*");
+                headers.put("Connection","keep-alive");
+                player.setDataSource(this,Uri.parse(source),headers);
+            }
             player.setOnPreparedListener(new MediaPlayer.OnPreparedListener(){public void onPrepared(MediaPlayer mp){prepared=true;mp.start();playPause.setText("PAUSE");status.setText("Playing");}});
             player.setOnCompletionListener(new MediaPlayer.OnCompletionListener(){public void onCompletion(MediaPlayer mp){if(showingOnline){if(onlineCurrent+1<onlineSongs.size())playOnline(onlineCurrent+1);else playPause.setText("PLAY");}else{if(localCurrent+1<localSongs.size())playLocal(localCurrent+1);else playPause.setText("PLAY");}}});
-            player.setOnErrorListener(new MediaPlayer.OnErrorListener(){public boolean onError(MediaPlayer mp,int what,int extra){status.setText("Playback error "+what+":"+extra);playPause.setText("PLAY");releasePlayer();return true;}});
+            player.setOnErrorListener(new MediaPlayer.OnErrorListener(){public boolean onError(MediaPlayer mp,int what,int extra){
+                String detail="Playback error "+what+":"+extra;
+                if(extra==-1004)detail="Stream I/O error (-1004). Server rejected or disconnected the audio request.";
+                else if(extra==-1010)detail="Unsupported audio format (-1010).";
+                else if(extra==-1007)detail="Corrupt audio stream (-1007).";
+                status.setText(detail);playPause.setText("PLAY");
+                Toast.makeText(MainActivity.this,detail,Toast.LENGTH_LONG).show();
+                releasePlayer();return true;
+            }});
             player.prepareAsync();
         }catch(Exception e){status.setText("Cannot play audio: "+e.getMessage());playPause.setText("PLAY");releasePlayer();}
     }
