@@ -185,7 +185,62 @@ public class MainActivity extends Activity {
             }
         }.execute();
     }
-    private String downloadAudio(String address,String videoId)throws Exception{
+
+    private void downloadSelectedOnline(){
+        if(onlineCurrent<0||onlineCurrent>=onlineSongs.size()){
+            Toast.makeText(this,"Select an online song first.",Toast.LENGTH_SHORT).show();return;
+        }
+        final OnlineSong song=onlineSongs.get(onlineCurrent);
+        downloadButton.setEnabled(false);status.setText("Preparing download…");
+        new AsyncTask<Void,Void,String>(){
+            protected String doInBackground(Void... v){
+                try{
+                    JSONObject video=new JSONObject(request("/api/v1/videos/"+song.id+"?local=true"));
+                    JSONArray formats=video.optJSONArray("adaptiveFormats");String url=null;int best=-1;
+                    if(formats!=null)for(int i=0;i<formats.length();i++){
+                        JSONObject f=formats.getJSONObject(i);String type=f.optString("type");String u=f.optString("url");
+                        if(type.startsWith("audio/mp4")&&type.toLowerCase().contains("mp4a")&&u.length()>0){
+                            int rate=f.optInt("bitrate",0);if(rate>best){best=rate;url=u;}
+                        }
+                    }
+                    if(url==null)throw new Exception("No compatible AAC audio stream");
+                    java.io.File music=android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC);
+                    java.io.File folder=new java.io.File(music,"Kitchord Legacy");
+                    if(!folder.exists()&&!folder.mkdirs())throw new Exception("Cannot create Music/Kitchord Legacy");
+                    String safe=song.title.replace('/','_').replace(':','_').trim();
+                    if(safe.length()==0)safe="Kitchord song";
+                    java.io.File target=new java.io.File(folder,safe+"_"+song.id+".m4a");
+                    java.io.File temp=new java.io.File(folder,safe+"_"+song.id+".part");
+                    HttpURLConnection con=(HttpURLConnection)new URL(url).openConnection();
+                    con.setConnectTimeout(20000);con.setReadTimeout(90000);con.setInstanceFollowRedirects(true);
+                    con.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 4.4) AppleWebKit/537.36 Chrome/80.0 Mobile Safari/537.36");
+                    con.setRequestProperty("Accept","*/*");
+                    int code=con.getResponseCode();
+                    if(code<200||code>=300){con.disconnect();throw new Exception("Audio server HTTP "+code);}
+                    InputStream in=con.getInputStream();java.io.FileOutputStream out=new java.io.FileOutputStream(temp);
+                    byte[] buf=new byte[16384];int n;long total=0;
+                    while((n=in.read(buf))!=-1){out.write(buf,0,n);total+=n;}
+                    out.close();in.close();con.disconnect();
+                    if(total<1024){temp.delete();throw new Exception("Audio response too small");}
+                    if(target.exists())target.delete();
+                    if(!temp.renameTo(target))throw new Exception("Could not finish saving file");
+                    return target.getAbsolutePath();
+                }catch(Exception e){return "ERROR:"+e.getMessage();}
+            }
+            protected void onPostExecute(String result){
+                downloadButton.setEnabled(true);
+                if(result==null||result.startsWith("ERROR:")){
+                    status.setText("Download failed");
+                    Toast.makeText(MainActivity.this,result==null?"Download failed":result.substring(6),Toast.LENGTH_LONG).show();return;
+                }
+                android.media.MediaScannerConnection.scanFile(MainActivity.this,new String[]{result},new String[]{"audio/mp4"},null);
+                status.setText("Downloaded to Music/Kitchord Legacy");
+                Toast.makeText(MainActivity.this,"Song saved locally.",Toast.LENGTH_LONG).show();
+                loadLocal();
+            }
+        }.execute();
+    }
+\n    private String downloadAudio(String address,String videoId)throws Exception{
         HttpURLConnection c=null;
         java.io.File target=new java.io.File(getCacheDir(),"audio_"+videoId+".m4a");
         java.io.File temp=new java.io.File(getCacheDir(),"audio_"+videoId+".part");
