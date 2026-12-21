@@ -1,8 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.music.kitchordlegacy">
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application android:allowBackup="false" android:label="Kitchord Legacy" android:theme="@android:style/Theme.Holo.NoActionBar">
-        <activity android:name=".MainActivity" android:label="Kitchord Legacy" android:screenOrientation="portrait">
+        <activity android:name=".MainActivity" android:label="Kitchord Legacy" android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
