@@ -13,6 +13,10 @@ import android.os.Bundle;
 import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.content.Context;
+import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -67,7 +71,8 @@ public class MainActivity extends Activity {
         TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;
     }
     private void buildUi(){
-        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(12,10,12,8);root.setBackgroundColor(0xff151515);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(8,6,8,6);root.setBackgroundColor(0xff151515);
         TextView title=text("Kitchord Legacy",23,0xffffffff);title.setGravity(Gravity.CENTER_VERTICAL);root.addView(title,new LinearLayout.LayoutParams(-1,48));
         nowPlaying=text("Choose a song",14,0xffeeeeee);nowPlaying.setGravity(Gravity.CENTER_VERTICAL);root.addView(nowPlaying,new LinearLayout.LayoutParams(-1,42));
         status=text("Ready",12,0xff80cbc4);root.addView(status,new LinearLayout.LayoutParams(-1,26));
@@ -81,7 +86,7 @@ public class MainActivity extends Activity {
         localPanel.addView(localList,new LinearLayout.LayoutParams(-1,0,1));
         onlinePanel=new LinearLayout(this);onlinePanel.setOrientation(LinearLayout.VERTICAL);
         LinearLayout searchRow=new LinearLayout(this);
-        searchBox=new EditText(this);searchBox.setSingleLine(true);searchBox.setTextColor(0xffffffff);searchBox.setHintTextColor(0xffaaaaaa);searchBox.setHint("Search songs or artists");
+        searchBox=new EditText(this);searchBox.setSingleLine(true);searchBox.setImeOptions(EditorInfo.IME_ACTION_SEARCH);searchBox.setTextColor(0xffffffff);searchBox.setHintTextColor(0xffaaaaaa);searchBox.setHint("Search songs or artists");
         searchRow.addView(searchBox,new LinearLayout.LayoutParams(0,50,1));
         Button search=new Button(this);search.setText("Search");searchRow.addView(search,new LinearLayout.LayoutParams(-2,50));onlinePanel.addView(searchRow);
         onlineList=new ListView(this);onlineAdapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1);onlineList.setAdapter(onlineAdapter);
@@ -95,7 +100,8 @@ public class MainActivity extends Activity {
 
         localTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showingOnline=false;localPanel.setVisibility(View.VISIBLE);onlinePanel.setVisibility(View.GONE);}});
         onlineTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showingOnline=true;localPanel.setVisibility(View.GONE);onlinePanel.setVisibility(View.VISIBLE);}});
-        search.setOnClickListener(new View.OnClickListener(){public void onClick(View v){String q=searchBox.getText().toString().trim();if(q.length()>0)searchOnline(q);}});
+        search.setOnClickListener(new View.OnClickListener(){public void onClick(View v){hideKeyboard();String q=searchBox.getText().toString().trim();if(q.length()>0)searchOnline(q);}});
+        searchBox.setOnEditorActionListener(new TextView.OnEditorActionListener(){public boolean onEditorAction(TextView v,int actionId,android.view.KeyEvent event){if(actionId==EditorInfo.IME_ACTION_SEARCH){hideKeyboard();String q=searchBox.getText().toString().trim();if(q.length()>0)searchOnline(q);return true;}return false;}});
         localList.setOnItemClickListener(new AdapterView.OnItemClickListener(){public void onItemClick(AdapterView<?> a,View v,int p,long id){playLocal(p);}});
         onlineList.setOnItemClickListener(new AdapterView.OnItemClickListener(){public void onItemClick(AdapterView<?> a,View v,int p,long id){playOnline(p);}});
         playPause.setOnClickListener(new View.OnClickListener(){public void onClick(View v){toggle();}});
@@ -112,6 +118,7 @@ public class MainActivity extends Activity {
         if(localSongs.isEmpty())status.setText("No local music found");
         else status.setText(localSongs.size()+" local songs");
     }
+    private void hideKeyboard(){try{InputMethodManager imm=(InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);if(imm!=null)imm.hideSoftInputFromWindow(searchBox.getWindowToken(),0);searchBox.clearFocus();}catch(Exception ignored){}}
     private void searchOnline(final String query){
         status.setText("Searching online…");onlineAdapter.clear();onlineSongs.clear();
         new AsyncTask<Void,Void,String>(){
@@ -120,7 +127,7 @@ public class MainActivity extends Activity {
                 catch(Exception e){return "ERROR:"+e.getMessage();}
             }
             protected void onPostExecute(String result){
-                if(result==null||result.startsWith("ERROR:")){status.setText("Search failed. Try again later.");Toast.makeText(MainActivity.this,"Online search unavailable: "+(result==null?"no response":result.substring(6)),Toast.LENGTH_LONG).show();return;}
+                if(result==null||result.startsWith("ERROR:")){status.setText("Search failed. Try again later.");Toast.makeText(MainActivity.this,"Online search unavailable: "+(result==null?"no response":result.substring(6))+". Check that this is version 0.2 and Wi-Fi is connected.",Toast.LENGTH_LONG).show();return;}
                 try{
                     JSONArray arr=new JSONArray(result);
                     for(int i=0;i<arr.length();i++){JSONObject o=arr.getJSONObject(i);if("video".equals(o.optString("type"))){OnlineSong s=new OnlineSong(o.optString("videoId"),o.optString("title","Untitled"),o.optString("author",""));if(s.id.length()>0){onlineSongs.add(s);onlineAdapter.add(s.title+"\n"+s.author);}}}
