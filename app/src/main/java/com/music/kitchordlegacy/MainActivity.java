@@ -7,108 +7,179 @@ import android.database.Cursor;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.net.Uri;
+import android.os.AsyncTask;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ListView;
-import android.widget.TextView;
-import android.widget.Toast;
-import java.io.IOException;
+import android.widget.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
 import java.util.ArrayList;
 
-/** Minimal API-19-compatible local-player foundation. */
+/** Simple Android 4.4 local and online music player. */
 public class MainActivity extends Activity {
     private static final int REQUEST_STORAGE = 41;
-    private final ArrayList<Song> songs = new ArrayList<Song>();
+    // Public Invidious instance; can be changed here if this server is unavailable.
+    private static final String API = "https://inv.nadeko.net";
+    private final ArrayList<Song> localSongs = new ArrayList<Song>();
+    private final ArrayList<OnlineSong> onlineSongs = new ArrayList<OnlineSong>();
     private MediaPlayer player;
-    private TextView nowPlaying;
-    private ArrayAdapter<String> adapter;
+    private TextView nowPlaying, status;
+    private ArrayAdapter<String> localAdapter, onlineAdapter;
     private Button playPause;
-    private int current = -1;
-    private boolean prepared = false;
+    private ListView localList, onlineList;
+    private EditText searchBox;
+    private LinearLayout root, localPanel, onlinePanel;
+    private int localCurrent = -1, onlineCurrent = -1;
+    private boolean prepared = false, showingOnline = false;
 
     private static class Song {
         long id; String title; String artist;
-        Song(long id, String title, String artist) { this.id=id; this.title=title; this.artist=artist; }
-        Uri uri() { return Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, String.valueOf(id)); }
+        Song(long i,String t,String a){id=i;title=t;artist=a;}
+        Uri uri(){return Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,String.valueOf(id));}
+    }
+    private static class OnlineSong {
+        String id,title,author;
+        OnlineSong(String i,String t,String a){id=i;title=t;author=a;}
     }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, REQUEST_STORAGE);
-        } else {
-            buildUi();
-            loadSongs();
-        }
+        if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},REQUEST_STORAGE);
+        } else { buildUi(); loadLocal(); }
+    }
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){
+        super.onRequestPermissionsResult(r,p,g);
+        if(r==REQUEST_STORAGE && g.length>0 && g[0]==PackageManager.PERMISSION_GRANTED){buildUi();loadLocal();}
+        else if(r==REQUEST_STORAGE){Toast.makeText(this,"Storage permission is needed for local music.",Toast.LENGTH_LONG).show();finish();}
     }
 
-    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == REQUEST_STORAGE && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
-            buildUi(); loadSongs();
-        } else if (requestCode == REQUEST_STORAGE) {
-            Toast.makeText(this, "Storage permission is needed to list local music.", Toast.LENGTH_LONG).show();
-            finish();
-        }
+    private TextView text(String value,int size,int color){
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;
     }
+    private void buildUi(){
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(12,10,12,8);root.setBackgroundColor(0xff151515);
+        TextView title=text("Kitchord Legacy",23,0xffffffff);title.setGravity(Gravity.CENTER_VERTICAL);root.addView(title,new LinearLayout.LayoutParams(-1,48));
+        nowPlaying=text("Choose a song",14,0xffeeeeee);nowPlaying.setGravity(Gravity.CENTER_VERTICAL);root.addView(nowPlaying,new LinearLayout.LayoutParams(-1,42));
+        status=text("Ready",12,0xff80cbc4);root.addView(status,new LinearLayout.LayoutParams(-1,26));
+        LinearLayout tabs=new LinearLayout(this);
+        Button localTab=new Button(this);localTab.setText("LOCAL MUSIC");tabs.addView(localTab,new LinearLayout.LayoutParams(0,48,1));
+        Button onlineTab=new Button(this);onlineTab.setText("ONLINE");tabs.addView(onlineTab,new LinearLayout.LayoutParams(0,48,1));
+        root.addView(tabs);
+        localPanel=new LinearLayout(this);localPanel.setOrientation(LinearLayout.VERTICAL);
+        TextView localHeading=text("Songs on this phone",13,0xff80cbc4);localPanel.addView(localHeading,new LinearLayout.LayoutParams(-1,32));
+        localList=new ListView(this);localAdapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1);localList.setAdapter(localAdapter);
+        localPanel.addView(localList,new LinearLayout.LayoutParams(-1,0,1));
+        onlinePanel=new LinearLayout(this);onlinePanel.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout searchRow=new LinearLayout(this);
+        searchBox=new EditText(this);searchBox.setSingleLine(true);searchBox.setTextColor(0xffffffff);searchBox.setHintTextColor(0xffaaaaaa);searchBox.setHint("Search songs or artists");
+        searchRow.addView(searchBox,new LinearLayout.LayoutParams(0,50,1));
+        Button search=new Button(this);search.setText("Search");searchRow.addView(search,new LinearLayout.LayoutParams(-2,50));onlinePanel.addView(searchRow);
+        onlineList=new ListView(this);onlineAdapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1);onlineList.setAdapter(onlineAdapter);
+        onlinePanel.addView(onlineList,new LinearLayout.LayoutParams(-1,0,1));
+        root.addView(localPanel,new LinearLayout.LayoutParams(-1,0,1));root.addView(onlinePanel,new LinearLayout.LayoutParams(-1,0,1));onlinePanel.setVisibility(View.GONE);
+        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);controls.setPadding(0,4,0,0);
+        Button prev=new Button(this);prev.setText("|<");controls.addView(prev,new LinearLayout.LayoutParams(0,52,1));
+        playPause=new Button(this);playPause.setText("PLAY");controls.addView(playPause,new LinearLayout.LayoutParams(0,52,2));
+        Button next=new Button(this);next.setText(">|");controls.addView(next,new LinearLayout.LayoutParams(0,52,1));
+        root.addView(controls,new LinearLayout.LayoutParams(-1,58));setContentView(root);
 
-    private void buildUi() {
-        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(16,16,16,12); root.setBackgroundColor(0xff151515);
-        TextView title = new TextView(this); title.setText("Kitchord Legacy"); title.setTextColor(0xffffffff); title.setTextSize(24); title.setGravity(Gravity.CENTER_VERTICAL); root.addView(title, new LinearLayout.LayoutParams(-1,56));
-        nowPlaying = new TextView(this); nowPlaying.setText("Choose a song from your phone"); nowPlaying.setTextColor(0xffcccccc); nowPlaying.setTextSize(15); nowPlaying.setGravity(Gravity.CENTER_VERTICAL); root.addView(nowPlaying, new LinearLayout.LayoutParams(-1,56));
-        LinearLayout controls = new LinearLayout(this); controls.setGravity(Gravity.CENTER);
-        Button previous = new Button(this); previous.setText("|<"); controls.addView(previous);
-        playPause = new Button(this); playPause.setText("Play"); controls.addView(playPause);
-        Button next = new Button(this); next.setText(">|"); controls.addView(next);
-        root.addView(controls, new LinearLayout.LayoutParams(-1,56));
-        TextView heading = new TextView(this); heading.setText("LOCAL MUSIC"); heading.setTextColor(0xff80cbc4); heading.setTextSize(12); root.addView(heading, new LinearLayout.LayoutParams(-1,36));
-        ListView list = new ListView(this); adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1); list.setAdapter(adapter); root.addView(list, new LinearLayout.LayoutParams(-1,0,1));
-        list.setOnItemClickListener(new AdapterView.OnItemClickListener(){ public void onItemClick(AdapterView<?> p, View v, int pos, long id){ play(pos); }});
-        playPause.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ toggle(); }});
-        previous.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ if(current>0) play(current-1); }});
-        next.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ if(current+1<songs.size()) play(current+1); }});
-        setContentView(root);
+        localTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showingOnline=false;localPanel.setVisibility(View.VISIBLE);onlinePanel.setVisibility(View.GONE);}});
+        onlineTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showingOnline=true;localPanel.setVisibility(View.GONE);onlinePanel.setVisibility(View.VISIBLE);}});
+        search.setOnClickListener(new View.OnClickListener(){public void onClick(View v){String q=searchBox.getText().toString().trim();if(q.length()>0)searchOnline(q);}});
+        localList.setOnItemClickListener(new AdapterView.OnItemClickListener(){public void onItemClick(AdapterView<?> a,View v,int p,long id){playLocal(p);}});
+        onlineList.setOnItemClickListener(new AdapterView.OnItemClickListener(){public void onItemClick(AdapterView<?> a,View v,int p,long id){playOnline(p);}});
+        playPause.setOnClickListener(new View.OnClickListener(){public void onClick(View v){toggle();}});
+        prev.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(showingOnline){if(onlineCurrent>0)playOnline(onlineCurrent-1);}else if(localCurrent>0)playLocal(localCurrent-1);}});
+        next.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(showingOnline){if(onlineCurrent+1<onlineSongs.size())playOnline(onlineCurrent+1);}else if(localCurrent+1<localSongs.size())playLocal(localCurrent+1);}});
     }
-
-    private void loadSongs() {
-        songs.clear(); adapter.clear();
-        Cursor c = null;
-        try {
-            String[] cols = { MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST };
-            c = getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols, MediaStore.Audio.Media.IS_MUSIC + "!=0", null, MediaStore.Audio.Media.TITLE + " ASC");
-            if(c != null) while(c.moveToNext()) {
-                Song s = new Song(c.getLong(0), c.getString(1), c.getString(2)); songs.add(s); adapter.add(s.title + "\n" + s.artist);
+    private void loadLocal(){
+        localSongs.clear();localAdapter.clear();Cursor c=null;
+        try{
+            String[] cols={MediaStore.Audio.Media._ID,MediaStore.Audio.Media.TITLE,MediaStore.Audio.Media.ARTIST};
+            c=getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,cols,MediaStore.Audio.Media.IS_MUSIC+"!=0",null,MediaStore.Audio.Media.TITLE+" ASC");
+            if(c!=null)while(c.moveToNext()){Song s=new Song(c.getLong(0),c.getString(1),c.getString(2));localSongs.add(s);localAdapter.add(s.title+"\n"+s.artist);}
+        }catch(Exception e){status.setText("Local scan failed");}finally{if(c!=null)c.close();}
+        if(localSongs.isEmpty())status.setText("No local music found");
+        else status.setText(localSongs.size()+" local songs");
+    }
+    private void searchOnline(final String query){
+        status.setText("Searching online…");onlineAdapter.clear();onlineSongs.clear();
+        new AsyncTask<Void,Void,String>(){
+            protected String doInBackground(Void... v){
+                try{return request(API+"/api/v1/search?q="+URLEncoder.encode(query,"UTF-8")+"&type=video&region=PH");}
+                catch(Exception e){return "ERROR:"+e.getMessage();}
             }
-        } catch(Exception e) { Toast.makeText(this, "Could not scan music: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
-        finally { if(c != null) c.close(); }
-        if(songs.isEmpty()) nowPlaying.setText("No local music found. Add MP3 files and reopen.");
+            protected void onPostExecute(String result){
+                if(result==null||result.startsWith("ERROR:")){status.setText("Search failed. Try again later.");Toast.makeText(MainActivity.this,"Online search unavailable: "+(result==null?"no response":result.substring(6)),Toast.LENGTH_LONG).show();return;}
+                try{
+                    JSONArray arr=new JSONArray(result);
+                    for(int i=0;i<arr.length();i++){JSONObject o=arr.getJSONObject(i);if("video".equals(o.optString("type"))){OnlineSong s=new OnlineSong(o.optString("videoId"),o.optString("title","Untitled"),o.optString("author",""));if(s.id.length()>0){onlineSongs.add(s);onlineAdapter.add(s.title+"\n"+s.author);}}}
+                    status.setText(onlineSongs.size()+" online results. Tap one to play.");
+                    if(onlineSongs.isEmpty())status.setText("No results found");
+                }catch(Exception e){status.setText("Could not read search results");}
+            }
+        }.execute();
     }
-
-    private void play(int index) {
-        if(index<0 || index>=songs.size()) return;
-        releasePlayer(); current=index; final Song song=songs.get(index);
-        nowPlaying.setText("Loading: " + song.title); playPause.setText("Loading");
-        try {
-            player = new MediaPlayer(); player.setAudioStreamType(AudioManager.STREAM_MUSIC);
-            player.setDataSource(this, song.uri());
-            player.setOnPreparedListener(new MediaPlayer.OnPreparedListener(){ public void onPrepared(MediaPlayer mp){ prepared=true; mp.start(); playPause.setText("Pause"); nowPlaying.setText(song.title + " — " + song.artist); }});
-            player.setOnCompletionListener(new MediaPlayer.OnCompletionListener(){ public void onCompletion(MediaPlayer mp){ if(current+1<songs.size()) play(current+1); else playPause.setText("Play"); }});
-            player.setOnErrorListener(new MediaPlayer.OnErrorListener(){ public boolean onError(MediaPlayer mp,int what,int extra){ nowPlaying.setText("Playback error ("+what+":"+extra+")"); playPause.setText("Play"); releasePlayer(); return true; }});
+    private void playLocal(int p){
+        if(p<0||p>=localSongs.size())return;final Song s=localSongs.get(p);localCurrent=p;startPlayer(s.title+" — "+s.artist,null,s.uri().toString());
+    }
+    private void playOnline(final int p){
+        if(p<0||p>=onlineSongs.size())return;final OnlineSong s=onlineSongs.get(p);onlineCurrent=p;
+        status.setText("Getting audio stream…");nowPlaying.setText(s.title);playPause.setText("WAIT");
+        new AsyncTask<Void,Void,String>(){
+            protected String doInBackground(Void... v){
+                try{
+                    JSONObject video=new JSONObject(request(API+"/api/v1/videos/"+s.id+"?local=true"));
+                    JSONArray formats=video.optJSONArray("adaptiveFormats");
+                    if(formats!=null){
+                        String fallback=null;int best=-1;
+                        for(int i=0;i<formats.length();i++){
+                            JSONObject f=formats.getJSONObject(i);String type=f.optString("type");String url=f.optString("url");
+                            if(type.startsWith("audio/mp4")&&url.length()>0){int rate=f.optInt("bitrate",0);if(rate>best){best=rate;fallback=url;}}
+                        }
+                        if(fallback!=null)return fallback;
+                    }
+                    return "ERROR:No compatible MP4 audio stream";
+                }catch(Exception e){return "ERROR:"+e.getMessage();}
+            }
+            protected void onPostExecute(String stream){
+                if(stream==null||stream.startsWith("ERROR:")){status.setText("Could not get stream");playPause.setText("PLAY");Toast.makeText(MainActivity.this,"Streaming failed: "+(stream==null?"no response":stream.substring(6)),Toast.LENGTH_LONG).show();return;}
+                startPlayer(s.title+" — "+s.author,stream,stream);
+            }
+        }.execute();
+    }
+    private String request(String address)throws Exception{
+        HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(20000);c.setRequestProperty("User-Agent","KitchordLegacy/0.2 Android");
+        try{InputStream in=c.getInputStream();BufferedReader r=new BufferedReader(new InputStreamReader(in,"UTF-8"));StringBuilder b=new StringBuilder();String line;while((line=r.readLine())!=null)b.append(line);r.close();return b.toString();}
+        finally{c.disconnect();}
+    }
+    private void startPlayer(final String label,String unused,String source){
+        releasePlayer();nowPlaying.setText(label);status.setText("Loading audio…");playPause.setText("WAIT");
+        try{
+            player=new MediaPlayer();player.setAudioStreamType(AudioManager.STREAM_MUSIC);
+            if(source.startsWith("content:"))player.setDataSource(this,Uri.parse(source));else player.setDataSource(source);
+            player.setOnPreparedListener(new MediaPlayer.OnPreparedListener(){public void onPrepared(MediaPlayer mp){prepared=true;mp.start();playPause.setText("PAUSE");status.setText("Playing");}});
+            player.setOnCompletionListener(new MediaPlayer.OnCompletionListener(){public void onCompletion(MediaPlayer mp){if(showingOnline){if(onlineCurrent+1<onlineSongs.size())playOnline(onlineCurrent+1);else playPause.setText("PLAY");}else{if(localCurrent+1<localSongs.size())playLocal(localCurrent+1);else playPause.setText("PLAY");}}});
+            player.setOnErrorListener(new MediaPlayer.OnErrorListener(){public boolean onError(MediaPlayer mp,int what,int extra){status.setText("Playback error "+what+":"+extra);playPause.setText("PLAY");releasePlayer();return true;}});
             player.prepareAsync();
-        } catch(IOException e) { nowPlaying.setText("Cannot play this file"); releasePlayer(); }
+        }catch(Exception e){status.setText("Cannot play audio: "+e.getMessage());playPause.setText("PLAY");releasePlayer();}
     }
-    private void toggle() {
-        if(player==null) { if(!songs.isEmpty()) play(current<0?0:current); return; }
-        if(!prepared) return;
-        if(player.isPlaying()) { player.pause(); playPause.setText("Play"); } else { player.start(); playPause.setText("Pause"); }
+    private void toggle(){
+        if(player==null){if(showingOnline){if(onlineCurrent>=0)playOnline(onlineCurrent);}else if(!localSongs.isEmpty())playLocal(localCurrent<0?0:localCurrent);return;}
+        if(!prepared)return;
+        if(player.isPlaying()){player.pause();playPause.setText("PLAY");status.setText("Paused");}
+        else{player.start();playPause.setText("PAUSE");status.setText("Playing");}
     }
-    private void releasePlayer() { prepared=false; if(player!=null){ try{player.stop();}catch(Exception ignored){} try{player.release();}catch(Exception ignored){} player=null; } }
-    @Override protected void onDestroy(){ releasePlayer(); super.onDestroy(); }
+    private void releasePlayer(){prepared=false;if(player!=null){try{player.stop();}catch(Exception ignored){}try{player.release();}catch(Exception ignored){}player=null;}}
+    @Override protected void onDestroy(){releasePlayer();super.onDestroy();}
 }
