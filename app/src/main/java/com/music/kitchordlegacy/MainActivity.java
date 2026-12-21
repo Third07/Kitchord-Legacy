@@ -32,7 +32,7 @@ import java.util.ArrayList;
 public class MainActivity extends Activity {
     private static final int REQUEST_STORAGE = 41;
     // Public Invidious instance; can be changed here if this server is unavailable.
-    private static final String API = "https://inv.nadeko.net";
+    private static final String[] APIS = {"https://invidious.nerdvpn.de","https://yt.chocolatemoo53.com","https://invidious.tiekoetter.com","https://inv.nadeko.net"};
     private final ArrayList<Song> localSongs = new ArrayList<Song>();
     private final ArrayList<OnlineSong> onlineSongs = new ArrayList<OnlineSong>();
     private MediaPlayer player;
@@ -67,18 +67,19 @@ public class MainActivity extends Activity {
         else if(r==REQUEST_STORAGE){Toast.makeText(this,"Storage permission is needed for local music.",Toast.LENGTH_LONG).show();finish();}
     }
 
+    private void styleButton(Button b,String label){b.setText(label);b.setTextColor(0xffffffff);b.setTextSize(14);b.setAllCaps(false);b.setBackgroundColor(0xff00695c);b.setPadding(6,4,6,4);}
     private TextView text(String value,int size,int color){
         TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;
     }
     private void buildUi(){
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(8,6,8,6);root.setBackgroundColor(0xff151515);
-        TextView title=text("Kitchord Legacy",23,0xffffffff);title.setGravity(Gravity.CENTER_VERTICAL);root.addView(title,new LinearLayout.LayoutParams(-1,48));
-        nowPlaying=text("Choose a song",14,0xffeeeeee);nowPlaying.setGravity(Gravity.CENTER_VERTICAL);root.addView(nowPlaying,new LinearLayout.LayoutParams(-1,42));
-        status=text("Ready",12,0xff80cbc4);root.addView(status,new LinearLayout.LayoutParams(-1,26));
+        TextView title=text("Kitchord Legacy",25,0xffffffff);title.setGravity(Gravity.CENTER_VERTICAL);title.setPadding(4,0,4,0);root.addView(title,new LinearLayout.LayoutParams(-1,54));
+        nowPlaying=text("Choose a song",16,0xffeeeeee);nowPlaying.setGravity(Gravity.CENTER_VERTICAL);nowPlaying.setSingleLine(true);nowPlaying.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(nowPlaying,new LinearLayout.LayoutParams(-1,36));
+        status=text("Ready",13,0xff80cbc4);status.setSingleLine(true);status.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(status,new LinearLayout.LayoutParams(-1,28));
         LinearLayout tabs=new LinearLayout(this);
-        Button localTab=new Button(this);localTab.setText("LOCAL MUSIC");tabs.addView(localTab,new LinearLayout.LayoutParams(0,48,1));
-        Button onlineTab=new Button(this);onlineTab.setText("ONLINE");tabs.addView(onlineTab,new LinearLayout.LayoutParams(0,48,1));
+        Button localTab=new Button(this);styleButton(localTab,"LOCAL MUSIC");tabs.addView(localTab,new LinearLayout.LayoutParams(0,48,1));
+        Button onlineTab=new Button(this);styleButton(onlineTab,"ONLINE");tabs.addView(onlineTab,new LinearLayout.LayoutParams(0,48,1));
         root.addView(tabs);
         localPanel=new LinearLayout(this);localPanel.setOrientation(LinearLayout.VERTICAL);
         TextView localHeading=text("Songs on this phone",13,0xff80cbc4);localPanel.addView(localHeading,new LinearLayout.LayoutParams(-1,32));
@@ -88,14 +89,14 @@ public class MainActivity extends Activity {
         LinearLayout searchRow=new LinearLayout(this);
         searchBox=new EditText(this);searchBox.setSingleLine(true);searchBox.setImeOptions(EditorInfo.IME_ACTION_SEARCH);searchBox.setTextColor(0xffffffff);searchBox.setHintTextColor(0xffaaaaaa);searchBox.setHint("Search songs or artists");
         searchRow.addView(searchBox,new LinearLayout.LayoutParams(0,50,1));
-        Button search=new Button(this);search.setText("Search");searchRow.addView(search,new LinearLayout.LayoutParams(-2,50));onlinePanel.addView(searchRow);
+        Button search=new Button(this);styleButton(search,"SEARCH");searchRow.addView(search,new LinearLayout.LayoutParams(-2,50));onlinePanel.addView(searchRow);
         onlineList=new ListView(this);onlineAdapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1);onlineList.setAdapter(onlineAdapter);
         onlinePanel.addView(onlineList,new LinearLayout.LayoutParams(-1,0,1));
         root.addView(localPanel,new LinearLayout.LayoutParams(-1,0,1));root.addView(onlinePanel,new LinearLayout.LayoutParams(-1,0,1));onlinePanel.setVisibility(View.GONE);
         LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);controls.setPadding(0,4,0,0);
-        Button prev=new Button(this);prev.setText("|<");controls.addView(prev,new LinearLayout.LayoutParams(0,52,1));
-        playPause=new Button(this);playPause.setText("PLAY");controls.addView(playPause,new LinearLayout.LayoutParams(0,52,2));
-        Button next=new Button(this);next.setText(">|");controls.addView(next,new LinearLayout.LayoutParams(0,52,1));
+        Button prev=new Button(this);styleButton(prev,"PREV");controls.addView(prev,new LinearLayout.LayoutParams(0,52,1));
+        playPause=new Button(this);styleButton(playPause,"PLAY / PAUSE");controls.addView(playPause,new LinearLayout.LayoutParams(0,52,2));
+        Button next=new Button(this);styleButton(next,"NEXT");controls.addView(next,new LinearLayout.LayoutParams(0,52,1));
         root.addView(controls,new LinearLayout.LayoutParams(-1,58));setContentView(root);
 
         localTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showingOnline=false;localPanel.setVisibility(View.VISIBLE);onlinePanel.setVisibility(View.GONE);}});
@@ -123,7 +124,7 @@ public class MainActivity extends Activity {
         status.setText("Searching online…");onlineAdapter.clear();onlineSongs.clear();
         new AsyncTask<Void,Void,String>(){
             protected String doInBackground(Void... v){
-                try{return request(API+"/api/v1/search?q="+URLEncoder.encode(query,"UTF-8")+"&type=video&region=PH");}
+                try{return request("/api/v1/search?q="+URLEncoder.encode(query,"UTF-8")+"&type=video&region=PH");}
                 catch(Exception e){return "ERROR:"+e.getMessage();}
             }
             protected void onPostExecute(String result){
@@ -146,7 +147,7 @@ public class MainActivity extends Activity {
         new AsyncTask<Void,Void,String>(){
             protected String doInBackground(Void... v){
                 try{
-                    JSONObject video=new JSONObject(request(API+"/api/v1/videos/"+s.id+"?local=true"));
+                    JSONObject video=new JSONObject(request("/api/v1/videos/"+s.id+"?local=true"));
                     JSONArray formats=video.optJSONArray("adaptiveFormats");
                     if(formats!=null){
                         String fallback=null;int best=-1;
@@ -165,10 +166,26 @@ public class MainActivity extends Activity {
             }
         }.execute();
     }
-    private String request(String address)throws Exception{
-        HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(20000);c.setRequestProperty("User-Agent","KitchordLegacy/0.2 Android");
-        try{InputStream in=c.getInputStream();BufferedReader r=new BufferedReader(new InputStreamReader(in,"UTF-8"));StringBuilder b=new StringBuilder();String line;while((line=r.readLine())!=null)b.append(line);r.close();return b.toString();}
-        finally{c.disconnect();}
+    private String request(String path)throws Exception{
+        String lastError="No Invidious server responded";
+        for(int i=0;i<APIS.length;i++){
+            HttpURLConnection c=null;
+            try{
+                c=(HttpURLConnection)new URL(APIS[i]+path).openConnection();
+                c.setConnectTimeout(10000);c.setReadTimeout(15000);
+                c.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 4.4) KitchordLegacy/0.3");
+                c.setRequestProperty("Accept","application/json");
+                int code=c.getResponseCode();
+                if(code!=200){lastError="Server "+(i+1)+" returned HTTP "+code;continue;}
+                InputStream in=c.getInputStream();
+                BufferedReader r=new BufferedReader(new InputStreamReader(in,"UTF-8"));
+                StringBuilder b=new StringBuilder();String line;
+                while((line=r.readLine())!=null)b.append(line);
+                r.close();return b.toString();
+            }catch(Exception e){lastError=e.getClass().getSimpleName()+": "+e.getMessage();}
+            finally{if(c!=null)c.disconnect();}
+        }
+        throw new Exception(lastError);
     }
     private void startPlayer(final String label,String unused,String source){
         releasePlayer();nowPlaying.setText(label);status.setText("Loading audio…");playPause.setText("WAIT");
