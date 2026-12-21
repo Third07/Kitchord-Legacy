@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
     private MediaPlayer player;
     private TextView nowPlaying, status;
     private ArrayAdapter<String> localAdapter, onlineAdapter;
-    private Button playPause;
+    private Button playPause, downloadButton;
     private ListView localList, onlineList;
     private EditText searchBox;
     private LinearLayout root, localPanel, onlinePanel;
@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED){
-            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},REQUEST_STORAGE);
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,Manifest.permission.WRITE_EXTERNAL_STORAGE},REQUEST_STORAGE);
         } else { buildUi(); loadLocal(); }
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){
@@ -99,7 +99,9 @@ public class MainActivity extends Activity {
         Button prev=new Button(this);styleButton(prev,"PREV");controls.addView(prev,new LinearLayout.LayoutParams(0,52,1));
         playPause=new Button(this);styleButton(playPause,"PLAY / PAUSE");controls.addView(playPause,new LinearLayout.LayoutParams(0,52,2));
         Button next=new Button(this);styleButton(next,"NEXT");controls.addView(next,new LinearLayout.LayoutParams(0,52,1));
-        root.addView(controls,new LinearLayout.LayoutParams(-1,58));setContentView(root);
+        root.addView(controls,new LinearLayout.LayoutParams(-1,58));
+        downloadButton=new Button(this);styleButton(downloadButton,"DOWNLOAD SELECTED SONG");downloadButton.setTextSize(13);
+        root.addView(downloadButton,new LinearLayout.LayoutParams(-1,44));setContentView(root);
 
         localTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showingOnline=false;localPanel.setVisibility(View.VISIBLE);onlinePanel.setVisibility(View.GONE);}});
         onlineTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showingOnline=true;localPanel.setVisibility(View.GONE);onlinePanel.setVisibility(View.VISIBLE);}});
@@ -110,6 +112,7 @@ public class MainActivity extends Activity {
         playPause.setOnClickListener(new View.OnClickListener(){public void onClick(View v){toggle();}});
         prev.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(showingOnline){if(onlineCurrent>0)playOnline(onlineCurrent-1);}else if(localCurrent>0)playLocal(localCurrent-1);}});
         next.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(showingOnline){if(onlineCurrent+1<onlineSongs.size())playOnline(onlineCurrent+1);}else if(localCurrent+1<localSongs.size())playLocal(localCurrent+1);}});
+        downloadButton.setOnClickListener(new View.OnClickListener(){public void onClick(View v){downloadSelectedOnline();}});
     }
     private void loadLocal(){
         localSongs.clear();localAdapter.clear();Cursor c=null;
