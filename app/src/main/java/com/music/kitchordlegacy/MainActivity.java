@@ -47,7 +47,19 @@ public class MainActivity extends Activity {
     private int localCurrent = -1, onlineCurrent = -1;
     private boolean prepared = false, showingOnline = false;
 
-    private static class Song {
+
+    private class TrackAdapter extends ArrayAdapter<String>{
+        TrackAdapter(){super(MainActivity.this,android.R.layout.simple_list_item_1);}
+        @Override public View getView(int position,View convert,android.view.ViewGroup parent){
+            TextView row=(TextView)(convert==null?new TextView(MainActivity.this):convert);
+            row.setText(getItem(position));row.setTextSize(15);row.setTextColor(0xfff2f5f8);
+            row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(14,10,12,10);
+            row.setMinHeight(62);row.setMaxLines(2);
+            row.setBackgroundColor(0xff1c2430);
+            return row;
+        }
+    }
+\n    private static class Song {
         long id; String title; String artist;
         Song(long i,String t,String a){id=i;title=t;artist=a;}
         Uri uri(){return Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,String.valueOf(id));}
@@ -75,8 +87,8 @@ public class MainActivity extends Activity {
     }
     private void buildUi(){
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(8,6,8,6);root.setBackgroundColor(0xff151515);
-        TextView title=text("Kitchord Legacy",25,0xffffffff);title.setGravity(Gravity.CENTER_VERTICAL);title.setPadding(4,0,4,0);root.addView(title,new LinearLayout.LayoutParams(-1,54));
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(6,4,6,4);root.setBackgroundColor(0xff151515);
+        TextView title=text("KITCHORD LEGACY",22,0xffffffff);title.setGravity(Gravity.CENTER_VERTICAL);title.setPadding(4,0,4,0);root.addView(title,new LinearLayout.LayoutParams(-1,54));
         nowPlaying=text("Choose a song",16,0xffeeeeee);nowPlaying.setGravity(Gravity.CENTER_VERTICAL);nowPlaying.setSingleLine(true);nowPlaying.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(nowPlaying,new LinearLayout.LayoutParams(-1,36));
         status=text("Ready",13,0xff80cbc4);status.setSingleLine(true);status.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(status,new LinearLayout.LayoutParams(-1,28));
         LinearLayout tabs=new LinearLayout(this);
@@ -85,14 +97,14 @@ public class MainActivity extends Activity {
         root.addView(tabs);
         localPanel=new LinearLayout(this);localPanel.setOrientation(LinearLayout.VERTICAL);
         TextView localHeading=text("Songs on this phone",13,0xff80cbc4);localPanel.addView(localHeading,new LinearLayout.LayoutParams(-1,32));
-        localList=new ListView(this);localAdapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1);localList.setAdapter(localAdapter);
+        localList=new ListView(this);localAdapter=new TrackAdapter();localList.setAdapter(localAdapter);localList.setDivider(new android.graphics.drawable.ColorDrawable(0xff354052));localList.setDividerHeight(1);localList.setSelector(android.R.drawable.list_selector_background);
         localPanel.addView(localList,new LinearLayout.LayoutParams(-1,0,1));
         onlinePanel=new LinearLayout(this);onlinePanel.setOrientation(LinearLayout.VERTICAL);
         LinearLayout searchRow=new LinearLayout(this);
         searchBox=new EditText(this);searchBox.setSingleLine(true);searchBox.setImeOptions(EditorInfo.IME_ACTION_SEARCH);searchBox.setTextColor(0xffffffff);searchBox.setHintTextColor(0xffaaaaaa);searchBox.setHint("Search songs or artists");
         searchRow.addView(searchBox,new LinearLayout.LayoutParams(0,50,1));
         Button search=new Button(this);styleButton(search,"SEARCH");searchRow.addView(search,new LinearLayout.LayoutParams(-2,50));onlinePanel.addView(searchRow);
-        onlineList=new ListView(this);onlineAdapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1);onlineList.setAdapter(onlineAdapter);
+        onlineList=new ListView(this);onlineAdapter=new TrackAdapter();onlineList.setAdapter(onlineAdapter);onlineList.setDivider(new android.graphics.drawable.ColorDrawable(0xff354052));onlineList.setDividerHeight(1);onlineList.setSelector(android.R.drawable.list_selector_background);
         onlinePanel.addView(onlineList,new LinearLayout.LayoutParams(-1,0,1));
         root.addView(localPanel,new LinearLayout.LayoutParams(-1,0,1));root.addView(onlinePanel,new LinearLayout.LayoutParams(-1,0,1));onlinePanel.setVisibility(View.GONE);
         LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);controls.setPadding(0,4,0,0);
