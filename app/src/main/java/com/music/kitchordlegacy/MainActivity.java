@@ -157,16 +157,56 @@ public class MainActivity extends Activity {
                             JSONObject f=formats.getJSONObject(i);String type=f.optString("type");String url=f.optString("url");
                             if(type.startsWith("audio/mp4") && type.toLowerCase().contains("mp4a") && url.length()>0){int rate=f.optInt("bitrate",0);if(rate>best){best=rate;fallback=url;}}
                         }
-                        if(fallback!=null)return fallback;
+                        if(fallback!=null)return "URL:"+fallback;
                     }
                     return "ERROR:No compatible MP4 audio stream";
                 }catch(Exception e){return "ERROR:"+e.getMessage();}
             }
             protected void onPostExecute(String stream){
                 if(stream==null||stream.startsWith("ERROR:")){status.setText("Could not get stream");playPause.setText("PLAY");Toast.makeText(MainActivity.this,"Streaming failed: "+(stream==null?"no response":stream.substring(6)),Toast.LENGTH_LONG).show();return;}
-                startPlayer(s.title+" — "+s.author,stream,stream);
+                if(!stream.startsWith("URL:")){status.setText("Invalid stream response");playPause.setText("PLAY");return;}
+                status.setText("Downloading audio for Android 4.4…");
+                new AsyncTask<String,Void,String>(){
+                    protected String doInBackground(String... args){
+                        try{return downloadAudio(args[0],s.id);}
+                        catch(Exception e){return "ERROR:"+e.getMessage();}
+                    }
+                    protected void onPostExecute(String file){
+                        if(file==null||file.startsWith("ERROR:")){
+                            status.setText("Audio download failed");playPause.setText("PLAY");
+                            Toast.makeText(MainActivity.this,"Stream download failed: "+(file==null?"no response":file.substring(6)),Toast.LENGTH_LONG).show();return;
+                        }
+                        startPlayer(s.title+" — "+s.author,null,file);
+                    }
+                }.execute(stream.substring(4));
             }
         }.execute();
+    }
+    private String downloadAudio(String address,String videoId)throws Exception{
+        HttpURLConnection c=null;
+        java.io.File target=new java.io.File(getCacheDir(),"audio_"+videoId+".m4a");
+        java.io.File temp=new java.io.File(getCacheDir(),"audio_"+videoId+".part");
+        try{
+            c=(HttpURLConnection)new URL(address).openConnection();
+            c.setInstanceFollowRedirects(true);
+            c.setConnectTimeout(20000);c.setReadTimeout(60000);
+            c.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 4.4) AppleWebKit/537.36 Chrome/80.0 Mobile Safari/537.36");
+            c.setRequestProperty("Accept","*/*");
+            c.setRequestProperty("Connection","keep-alive");
+            int code=c.getResponseCode();
+            if(code<200||code>=300)throw new Exception("Audio server HTTP "+code);
+            String contentType=c.getContentType();
+            if(contentType!=null && (contentType.contains("text/html")||contentType.contains("application/json")))throw new Exception("Server returned "+contentType+" instead of audio");
+            InputStream in=c.getInputStream();
+            java.io.FileOutputStream out=new java.io.FileOutputStream(temp);
+            byte[] buffer=new byte[16384];int count;long total=0;
+            while((count=in.read(buffer))!=-1){out.write(buffer,0,count);total+=count;}
+            out.flush();out.close();in.close();
+            if(total<1024)throw new Exception("Audio response too small ("+total+" bytes)");
+            if(target.exists())target.delete();
+            if(!temp.renameTo(target))throw new Exception("Could not save audio cache");
+            return target.getAbsolutePath();
+        }finally{if(c!=null)c.disconnect();if(temp.exists())temp.delete();}
     }
     private String request(String path)throws Exception{
         String lastError="No Invidious server responded";
@@ -195,6 +235,8 @@ public class MainActivity extends Activity {
             player=new MediaPlayer();player.setAudioStreamType(AudioManager.STREAM_MUSIC);
             if(source.startsWith("content:")) {
                 player.setDataSource(this,Uri.parse(source));
+            } else if(source.startsWith("/")) {
+                player.setDataSource(source);
             } else {
                 Map<String,String> headers=new HashMap<String,String>();
                 headers.put("User-Agent","Mozilla/5.0 (Linux; Android 4.4) AppleWebKit/537.36 Chrome/80.0 Mobile Safari/537.36");
