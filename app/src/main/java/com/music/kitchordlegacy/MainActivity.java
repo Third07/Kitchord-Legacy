@@ -46,6 +46,8 @@ public class MainActivity extends Activity {
     private LinearLayout root, localPanel, onlinePanel;
     private int localCurrent = -1, onlineCurrent = -1;
     private boolean prepared = false, showingOnline = false;
+    private String currentLabel = "Nothing playing";
+    private boolean favorite = false;
 
 
     private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+0.5f);}
@@ -168,6 +170,7 @@ public class MainActivity extends Activity {
         Button next=new Button(this);styleButton(next,"▶|");
         controls.addView(next,new LinearLayout.LayoutParams(0,dp(40),1));
         playerCard.addView(controls);
+        playerCard.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showFullPlayer();}});
         setContentView(root);
 
         localTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
@@ -390,7 +393,7 @@ public class MainActivity extends Activity {
         throw new Exception(lastError);
     }
     private void startPlayer(final String label,String unused,String source){
-        releasePlayer();nowPlaying.setText(label);status.setText("Loading audio…");playPause.setText("WAIT");
+        releasePlayer();currentLabel=label;nowPlaying.setText(label);status.setText("Loading audio…");playPause.setText("WAIT");
         try{
             player=new MediaPlayer();player.setAudioStreamType(AudioManager.STREAM_MUSIC);
             if(source.startsWith("content:")) {
@@ -417,6 +420,51 @@ public class MainActivity extends Activity {
             }});
             player.prepareAsync();
         }catch(Exception e){status.setText("Cannot play audio: "+e.getMessage());playPause.setText("PLAY");releasePlayer();}
+    }
+
+    private void showFullPlayer(){
+        final android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(22),dp(16),dp(22),dp(18));page.setBackgroundColor(0xff090a0e);
+        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
+        Button close=new Button(this);styleButton(close,"⌄");top.addView(close,new LinearLayout.LayoutParams(dp(48),dp(44)));
+        TextView heading=text("NOW PLAYING",11,0xffaab4c0);heading.setGravity(Gravity.CENTER);
+        top.addView(heading,new LinearLayout.LayoutParams(0,dp(44),1));
+        Button more=new Button(this);styleButton(more,"⋮");top.addView(more,new LinearLayout.LayoutParams(dp(48),dp(44)));page.addView(top);
+        TextView art=text("♪",100,0xffb9b5ff);art.setGravity(Gravity.CENTER);art.setBackground(shape(0xff202a36,26));
+        LinearLayout.LayoutParams artLp=new LinearLayout.LayoutParams(-1,0,1);artLp.topMargin=dp(24);artLp.bottomMargin=dp(24);page.addView(art,artLp);
+        LinearLayout info=new LinearLayout(this);info.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout labels=new LinearLayout(this);labels.setOrientation(LinearLayout.VERTICAL);
+        TextView title=text(currentLabel,21,0xfff4f4f7);title.setTypeface(null,1);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(title);
+        String artistName=showingOnline&&onlineCurrent>=0&&onlineCurrent<onlineSongs.size()?onlineSongs.get(onlineCurrent).author:(localCurrent>=0&&localCurrent<localSongs.size()?localSongs.get(localCurrent).artist:"Kitchord Legacy");
+        labels.addView(text(artistName,15,0xff9ca3af));info.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+        Button like=new Button(this);styleButton(like,favorite?"♥":"♡");like.setTextSize(22);info.addView(like,new LinearLayout.LayoutParams(dp(52),dp(48)));page.addView(info);
+        TextView from=text(showingOnline?"Playing from Discover":"Playing from Library",12,0xff87919d);LinearLayout.LayoutParams fromLp=new LinearLayout.LayoutParams(-1,-2);fromLp.topMargin=dp(6);page.addView(from,fromLp);
+        SeekBar seek=new SeekBar(this);seek.setMax(1000);LinearLayout.LayoutParams seekLp=new LinearLayout.LayoutParams(-1,-2);seekLp.topMargin=dp(22);page.addView(seek,seekLp);
+        LinearLayout times=new LinearLayout(this);TextView elapsed=text("0:00",12,0xffaab4c0);TextView duration=text("—:—",12,0xffaab4c0);times.addView(elapsed,new LinearLayout.LayoutParams(0,-2,1));duration.setGravity(Gravity.RIGHT);times.addView(duration,new LinearLayout.LayoutParams(0,-2,1));page.addView(times);
+        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);controls.setPadding(0,dp(18),0,dp(18));
+        Button prev=new Button(this);styleButton(prev,"|◀");prev.setTextSize(20);controls.addView(prev,new LinearLayout.LayoutParams(0,dp(62),1));
+        Button play=new Button(this);styleButton(play,prepared&&player!=null&&player.isPlaying()?"Ⅱ":"▶");play.setTextSize(25);play.setBackground(shape(0xff0b8878,28));controls.addView(play,new LinearLayout.LayoutParams(0,dp(62),1.3f));
+        Button next=new Button(this);styleButton(next,"▶|");next.setTextSize(20);controls.addView(next,new LinearLayout.LayoutParams(0,dp(62),1));page.addView(controls);
+        page.addView(text("VOLUME",10,0xff9ca3af));SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(70);page.addView(volume);
+        Button queue=new Button(this);styleButton(queue,"QUEUE");LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-1,dp(44));qlp.topMargin=dp(10);page.addView(queue,qlp);
+        d.setContentView(page);d.show();d.getWindow().setLayout(-1,-1);
+        close.setOnClickListener(new View.OnClickListener(){public void onClick(View v){d.dismiss();}});
+        like.setOnClickListener(new View.OnClickListener(){public void onClick(View v){favorite=!favorite;like.setText(favorite?"♥":"♡");}});
+        more.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
+            android.widget.PopupMenu m=new android.widget.PopupMenu(MainActivity.this,more);
+            if(showingOnline)m.getMenu().add("Download to phone");
+            m.getMenu().add(favorite?"Remove from favorites":"Add to favorites");
+            m.setOnMenuItemClickListener(new android.widget.PopupMenu.OnMenuItemClickListener(){public boolean onMenuItemClick(android.view.MenuItem item){
+                if(item.getTitle().toString().equals("Download to phone"))downloadSelectedOnline();else{favorite=!favorite;like.setText(favorite?"♥":"♡");}return true;
+            }});m.show();
+        }});
+        play.setOnClickListener(new View.OnClickListener(){public void onClick(View v){toggle();play.setText(player!=null&&prepared&&player.isPlaying()?"Ⅱ":"▶");}});
+        prev.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(showingOnline){if(onlineCurrent>0)playOnline(onlineCurrent-1);}else if(localCurrent>0)playLocal(localCurrent-1);}});
+        next.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(showingOnline){if(onlineCurrent+1<onlineSongs.size())playOnline(onlineCurrent+1);}else if(localCurrent+1<localSongs.size())playLocal(localCurrent+1);}});
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean u){}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){if(player!=null&&prepared)player.seekTo((int)(player.getDuration()*b.getProgress()/1000f));}});
+        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean u){if(player!=null)player.setVolume(p/100f,p/100f);}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        queue.setOnClickListener(new View.OnClickListener(){public void onClick(View v){Toast.makeText(MainActivity.this,"Queue view is planned for a later update.",Toast.LENGTH_SHORT).show();}});
     }
     private void toggle(){
         if(player==null){if(showingOnline){if(onlineCurrent>=0)playOnline(onlineCurrent);}else if(!localSongs.isEmpty())playLocal(localCurrent<0?0:localCurrent);return;}
