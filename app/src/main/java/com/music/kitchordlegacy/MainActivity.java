@@ -430,7 +430,7 @@ public class MainActivity extends Activity {
         Button close=new Button(this);styleButton(close,"⌄");top.addView(close,new LinearLayout.LayoutParams(dp(48),dp(44)));
         TextView heading=text("NOW PLAYING",11,0xffaab4c0);heading.setGravity(Gravity.CENTER);
         top.addView(heading,new LinearLayout.LayoutParams(0,dp(44),1));
-        Button more=new Button(this);styleButton(more,"⋮");top.addView(more,new LinearLayout.LayoutParams(dp(48),dp(44)));page.addView(top);
+        final Button more=new Button(this);styleButton(more,"⋮");top.addView(more,new LinearLayout.LayoutParams(dp(48),dp(44)));page.addView(top);
         TextView art=text("♪",100,0xffb9b5ff);art.setGravity(Gravity.CENTER);art.setBackground(shape(0xff202a36,26));
         LinearLayout.LayoutParams artLp=new LinearLayout.LayoutParams(-1,0,1);artLp.topMargin=dp(24);artLp.bottomMargin=dp(24);page.addView(art,artLp);
         LinearLayout info=new LinearLayout(this);info.setGravity(Gravity.CENTER_VERTICAL);
@@ -438,13 +438,13 @@ public class MainActivity extends Activity {
         TextView title=text(currentLabel,21,0xfff4f4f7);title.setTypeface(null,1);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(title);
         String artistName=showingOnline&&onlineCurrent>=0&&onlineCurrent<onlineSongs.size()?onlineSongs.get(onlineCurrent).author:(localCurrent>=0&&localCurrent<localSongs.size()?localSongs.get(localCurrent).artist:"Kitchord Legacy");
         labels.addView(text(artistName,15,0xff9ca3af));info.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-        Button like=new Button(this);styleButton(like,favorite?"♥":"♡");like.setTextSize(22);info.addView(like,new LinearLayout.LayoutParams(dp(52),dp(48)));page.addView(info);
+        final Button like=new Button(this);styleButton(like,favorite?"♥":"♡");like.setTextSize(22);info.addView(like,new LinearLayout.LayoutParams(dp(52),dp(48)));page.addView(info);
         TextView from=text(showingOnline?"Playing from Discover":"Playing from Library",12,0xff87919d);LinearLayout.LayoutParams fromLp=new LinearLayout.LayoutParams(-1,-2);fromLp.topMargin=dp(6);page.addView(from,fromLp);
         SeekBar seek=new SeekBar(this);seek.setMax(1000);LinearLayout.LayoutParams seekLp=new LinearLayout.LayoutParams(-1,-2);seekLp.topMargin=dp(22);page.addView(seek,seekLp);
         LinearLayout times=new LinearLayout(this);TextView elapsed=text("0:00",12,0xffaab4c0);TextView duration=text("—:—",12,0xffaab4c0);times.addView(elapsed,new LinearLayout.LayoutParams(0,-2,1));duration.setGravity(Gravity.RIGHT);times.addView(duration,new LinearLayout.LayoutParams(0,-2,1));page.addView(times);
         LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);controls.setPadding(0,dp(18),0,dp(18));
         Button prev=new Button(this);styleButton(prev,"|◀");prev.setTextSize(20);controls.addView(prev,new LinearLayout.LayoutParams(0,dp(62),1));
-        Button play=new Button(this);styleButton(play,prepared&&player!=null&&player.isPlaying()?"Ⅱ":"▶");play.setTextSize(25);play.setBackground(shape(0xff0b8878,28));controls.addView(play,new LinearLayout.LayoutParams(0,dp(62),1.3f));
+        final Button play=new Button(this);styleButton(play,prepared&&player!=null&&player.isPlaying()?"Ⅱ":"▶");play.setTextSize(25);play.setBackground(shape(0xff0b8878,28));controls.addView(play,new LinearLayout.LayoutParams(0,dp(62),1.3f));
         Button next=new Button(this);styleButton(next,"▶|");next.setTextSize(20);controls.addView(next,new LinearLayout.LayoutParams(0,dp(62),1));page.addView(controls);
         page.addView(text("VOLUME",10,0xff9ca3af));SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(70);page.addView(volume);
         Button queue=new Button(this);styleButton(queue,"QUEUE");LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-1,dp(44));qlp.topMargin=dp(10);page.addView(queue,qlp);
