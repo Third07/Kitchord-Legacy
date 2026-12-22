@@ -2,476 +2,1317 @@ package com.music.kitchordlegacy;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.DialogInterface;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
-import android.net.Uri;
-import android.os.AsyncTask;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.provider.MediaStore;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.view.inputmethod.InputMethodManager;
-import android.content.Context;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
-import org.json.JSONArray;
-import org.json.JSONObject;
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.net.URLEncoder;
+
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.List;
+import java.util.Locale;
 
-/** Simple Android 4.4 local and online music player. */
-public class MainActivity extends Activity {
+/** The screens. Playback lives in {@link Player}, so music continues when this closes. */
+public class MainActivity extends Activity implements Player.Listener {
+    private static final int BG = 0xff0e1116, SURFACE = 0xff1a2027, PRESSED = 0xff27313a,
+            ACCENT = 0xff2dd4a8, TEXT = 0xfff2f5f7, DIM = 0xff8d9aa5;
+    private static final int LIBRARY = 0, DISCOVER = 1, SAVED = 2;
     private static final int REQUEST_STORAGE = 41;
-    // Public Invidious instance; can be changed here if this server is unavailable.
-    private static final String[] APIS = {"https://invidious.nerdvpn.de","https://yt.chocolatemoo53.com","https://invidious.tiekoetter.com","https://inv.nadeko.net"};
-    private final ArrayList<Song> localSongs = new ArrayList<Song>();
-    private final ArrayList<OnlineSong> onlineSongs = new ArrayList<OnlineSong>();
-    private MediaPlayer player;
-    private TextView nowPlaying, status;
-    private ArrayAdapter<String> localAdapter, onlineAdapter;
-    private Button playPause;
-    private ListView localList, onlineList;
-    private EditText searchBox;
-    private LinearLayout root, localPanel, onlinePanel;
-    private int localCurrent = -1, onlineCurrent = -1;
-    private boolean prepared = false, showingOnline = false;
-    private String currentLabel = "Nothing playing";
-    private boolean favorite = false;
 
+    // Kept across screen re-creation.
+    private static int tab = LIBRARY;
+    private static final ArrayList<Track> results = new ArrayList<Track>();
+    private static String searchStatus = "Search for a song or artist";
+    private static int searchNumber;
+    private static boolean typing; // showing search suggestions
+    private static final ArrayList<String> suggestions = new ArrayList<String>();
+    private static Store.Playlist opened;
 
-    private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+0.5f);}
+    private final ArrayList<Track> local = new ArrayList<Track>();
+    private final ArrayList<Object> rows = new ArrayList<Object>(); // Track, or String section title
+    private final Handler ui = new Handler();
+    private Player player;
+    private Art art;
 
-    private class TrackAdapter extends ArrayAdapter<String>{
-        TrackAdapter(){super(MainActivity.this,android.R.layout.simple_list_item_1);}
-        @Override public View getView(int position,View convert,android.view.ViewGroup parent){
-            TextView row=(TextView)(convert==null?new TextView(MainActivity.this):convert);
-            row.setText(getItem(position));row.setTextSize(15);row.setTextColor(0xffedf2f4);
-            row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(7),dp(12),dp(7));
-            row.setMinHeight(dp(58));row.setMaxLines(2);row.setLineSpacing(dp(1),1.0f);
-            row.setBackgroundColor(0xff101418);return row;
+    private final TextView[] tabs = new TextView[3];
+    private EditText search;
+    private TextView empty;
+    private BaseAdapter adapter;
+    private ListView list;
+    private boolean settingText;
+    private int suggestNumber;
+
+    private View upNext, nextBar;
+    private BaseAdapter upAdapter;
+    private ListView upList;
+    private final ArrayList<Track> upTracks = new ArrayList<Track>();
+    private CheckBox autoplay;
+    private TextView nextTitle, upStatus;
+    private ImageView nextArt;
+
+    private View mini, miniProgress, full;
+    private ImageView miniArt, miniPlay, fullArt, fullPlay, fullLike, fullShuffle, fullRepeat, fullSave;
+    private TextView miniTitle, miniSub, fullTitle, fullArtist, fullStatus, elapsed, total;
+    private SeekBar seek;
+    private boolean seeking;
+
+    private final Runnable tick = new Runnable() {
+        public void run() {
+            showProgress();
+            ui.postDelayed(this, 500);
         }
-    }
-
-    private static class Song {
-        long id; String title; String artist;
-        Song(long i,String t,String a){id=i;title=t;artist=a;}
-        Uri uri(){return Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,String.valueOf(id));}
-    }
-    private static class OnlineSong {
-        String id,title,author;
-        OnlineSong(String i,String t,String a){id=i;title=t;author=a;}
-    }
+    };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        if(Build.VERSION.SDK_INT>=23 && (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED)){
-            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,Manifest.permission.WRITE_EXTERNAL_STORAGE},REQUEST_STORAGE);
-        } else { buildUi(); loadLocal(); }
-    }
-    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){
-        super.onRequestPermissionsResult(r,p,g);
-        if(r==REQUEST_STORAGE && g.length>=2 && g[0]==PackageManager.PERMISSION_GRANTED && g[1]==PackageManager.PERMISSION_GRANTED){buildUi();loadLocal();}
-        else if(r==REQUEST_STORAGE){Toast.makeText(this,"Storage permission is needed for music and downloads.",Toast.LENGTH_LONG).show();finish();}
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        player = Player.get(this);
+        art = new Art(this);
+        build();
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_STORAGE);
     }
 
-    private android.graphics.drawable.GradientDrawable shape(int color,int radius){
-        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
-        d.setColor(color);d.setCornerRadius(dp(radius));return d;
+    @Override public void onRequestPermissionsResult(int request, String[] p, int[] granted) {
+        loadLocal();
+        refresh();
     }
-    private void styleButton(Button b,String label){
-        b.setText(label);b.setTextColor(0xffffffff);b.setTextSize(13);b.setAllCaps(false);
-        b.setGravity(Gravity.CENTER);b.setPadding(dp(8),dp(4),dp(8),dp(4));b.setBackground(shape(0xff26343d,18));
+
+    @Override protected void onResume() {
+        super.onResume();
+        player.listener = this;
+        loadLocal();
+        refresh();
+        onPlayerChanged();
+        tick.run();
     }
-    private TextView text(String value,int size,int color){
-        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;
+
+    @Override protected void onPause() {
+        super.onPause();
+        player.listener = null;
+        player.saveSession();
+        ui.removeCallbacks(tick); // no screen updates in the background: saves battery
     }
-    private void buildUi(){
-        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(12),dp(6),dp(12),dp(8));root.setBackgroundColor(0xff101418);
 
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView brand=text("kitchord",25,0xfff5f7fa);brand.setTypeface(null,1);
-        header.addView(brand,new LinearLayout.LayoutParams(0,dp(46),1));
-        TextView legacy=text("●  LEGACY",10,0xff25c7a5);legacy.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(legacy,new LinearLayout.LayoutParams(-2,dp(40)));
-        root.addView(header,new LinearLayout.LayoutParams(-1,dp(46)));
+    @Override public void onBackPressed() {
+        if (upNext.getVisibility() == View.VISIBLE) upNext.setVisibility(View.GONE);
+        else if (full.getVisibility() == View.VISIBLE) full.setVisibility(View.GONE);
+        else if (typing) {
+            typing = false;
+            hideKeyboard();
+            refresh();
+        } else if (tab == SAVED && opened != null) {
+            opened = null;
+            refresh();
+        } else moveTaskToBack(true);
+    }
 
-        status=text("Your music, in one place",11,0xff8fa1ab);
-        status.setSingleLine(true);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams statusLp=new LinearLayout.LayoutParams(-1,dp(20));statusLp.bottomMargin=dp(8);
-        root.addView(status,statusLp);
+    // ---- building blocks ----
 
-        LinearLayout tabs=new LinearLayout(this);tabs.setPadding(dp(3),dp(3),dp(3),dp(3));
-        tabs.setBackground(shape(0xff202a31,20));
-        final Button localTab=new Button(this);styleButton(localTab,"LIBRARY");
-        localTab.setBackground(shape(0xff087f70,17));
-        tabs.addView(localTab,new LinearLayout.LayoutParams(0,dp(40),1));
-        final Button onlineTab=new Button(this);styleButton(onlineTab,"DISCOVER");
-        tabs.addView(onlineTab,new LinearLayout.LayoutParams(0,dp(40),1));
-        LinearLayout.LayoutParams tabsLp=new LinearLayout.LayoutParams(-1,-2);tabsLp.bottomMargin=dp(10);
-        root.addView(tabs,tabsLp);
+    private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
-        localPanel=new LinearLayout(this);localPanel.setOrientation(LinearLayout.VERTICAL);
-        TextView localHeading=text("ON THIS DEVICE",11,0xff25c7a5);localHeading.setTypeface(null,1);
-        localHeading.setPadding(dp(2),0,0,0);
-        localPanel.addView(localHeading,new LinearLayout.LayoutParams(-1,dp(26)));
-        localList=new ListView(this);localAdapter=new TrackAdapter();localList.setAdapter(localAdapter);
-        localList.setDivider(new android.graphics.drawable.ColorDrawable(0xff29343b));
-        localList.setDividerHeight(dp(1));localList.setCacheColorHint(0x00000000);
-        localList.setBackgroundColor(0xff101418);
-        localPanel.addView(localList,new LinearLayout.LayoutParams(-1,0,1));
+    private static GradientDrawable round(int color, float radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(radius);
+        return d;
+    }
 
-        onlinePanel=new LinearLayout(this);onlinePanel.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout searchRow=new LinearLayout(this);searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        searchBox=new EditText(this);searchBox.setSingleLine(true);searchBox.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        searchBox.setTextColor(0xffffffff);searchBox.setHintTextColor(0xff8c9aa3);
-        searchBox.setHint("Artist, song or album");searchBox.setTextSize(14);
-        searchBox.setPadding(dp(14),0,dp(10),0);searchBox.setBackground(shape(0xff202a31,18));
-        searchRow.addView(searchBox,new LinearLayout.LayoutParams(0,dp(44),1));
-        Button search=new Button(this);styleButton(search,"SEARCH");search.setBackground(shape(0xff087f70,18));
-        LinearLayout.LayoutParams searchLp=new LinearLayout.LayoutParams(dp(88),dp(44));searchLp.leftMargin=dp(8);
-        searchRow.addView(search,searchLp);onlinePanel.addView(searchRow);
-        onlineList=new ListView(this);onlineAdapter=new TrackAdapter();onlineList.setAdapter(onlineAdapter);
-        onlineList.setDivider(new android.graphics.drawable.ColorDrawable(0xff29343b));
-        onlineList.setDividerHeight(dp(1));onlineList.setCacheColorHint(0x00000000);
-        onlineList.setBackgroundColor(0xff101418);
-        LinearLayout.LayoutParams onlineLp=new LinearLayout.LayoutParams(-1,0,1);onlineLp.topMargin=dp(7);
-        onlinePanel.addView(onlineList,onlineLp);
+    private Drawable pressable(int normal, float radius) {
+        StateListDrawable d = new StateListDrawable();
+        d.addState(new int[]{android.R.attr.state_pressed}, round(PRESSED, radius));
+        d.addState(new int[]{}, round(normal, radius));
+        return d;
+    }
 
-        root.addView(localPanel,new LinearLayout.LayoutParams(-1,0,1));
-        root.addView(onlinePanel,new LinearLayout.LayoutParams(-1,0,1));onlinePanel.setVisibility(View.GONE);
+    private TextView label(float sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        if (bold) t.setTypeface(null, 1);
+        return t;
+    }
 
-        LinearLayout playerCard=new LinearLayout(this);playerCard.setOrientation(LinearLayout.VERTICAL);
-        playerCard.setPadding(dp(10),dp(7),dp(10),dp(7));playerCard.setBackground(shape(0xff202a31,16));
-        LinearLayout.LayoutParams playerLp=new LinearLayout.LayoutParams(-1,-2);playerLp.topMargin=dp(8);
-        root.addView(playerCard,playerLp);
-        nowPlaying=text("Nothing playing",14,0xffffffff);nowPlaying.setTypeface(null,1);
-        nowPlaying.setSingleLine(true);nowPlaying.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        playerCard.addView(nowPlaying,new LinearLayout.LayoutParams(-1,dp(26)));
-        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);
-        Button prev=new Button(this);styleButton(prev,"|◀");
-        controls.addView(prev,new LinearLayout.LayoutParams(0,dp(40),1));
-        playPause=new Button(this);styleButton(playPause,"▶  PLAY");playPause.setTextSize(14);
-        playPause.setBackground(shape(0xff087f70,22));
-        LinearLayout.LayoutParams playLp=new LinearLayout.LayoutParams(0,dp(40),1.5f);
-        playLp.leftMargin=dp(6);playLp.rightMargin=dp(6);controls.addView(playPause,playLp);
-        Button next=new Button(this);styleButton(next,"▶|");
-        controls.addView(next,new LinearLayout.LayoutParams(0,dp(40),1));
-        playerCard.addView(controls);
-        playerCard.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showFullPlayer();}});
+    private ImageView button(int icon, int color, float scale, String description, final Runnable action) {
+        ImageView v = new ImageView(this);
+        v.setImageDrawable(new Icon(icon, color, scale));
+        v.setScaleType(ImageView.ScaleType.FIT_XY);
+        v.setBackground(pressable(0, dp(32)));
+        v.setContentDescription(description);
+        v.setClickable(true);
+        v.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { action.run(); } });
+        return v;
+    }
+
+    private ImageView cover(float radius) {
+        ImageView v = new ImageView(this);
+        GradientDrawable back = round(SURFACE, radius);
+        Drawable note = new Icon(Icon.NOTE, DIM, 0.45f);
+        v.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{back, note}));
+        v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        return v;
+    }
+
+    private static LinearLayout.LayoutParams size(int w, int h) { return new LinearLayout.LayoutParams(w, h); }
+    private static LinearLayout.LayoutParams weighted(int w, int h) { return new LinearLayout.LayoutParams(w, h, 1); }
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private LinearLayout row() {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    // ---- main screen ----
+
+    private void build() {
+        FrameLayout root = new FrameLayout(this);
+        LinearLayout main = column();
+        root.addView(main);
+        root.setBackgroundColor(BG);
+        root.setFocusableInTouchMode(true); // stops the search box grabbing focus at start
+
+        TextView brand = label(22, TEXT, true);
+        brand.setText("KitChord");
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        brand.setPadding(dp(16), 0, 0, 0);
+        LinearLayout header = row();
+        header.addView(brand, weighted(0, dp(48)));
+        header.addView(button(Icon.GEAR, DIM, 0.45f, "Settings", new Runnable() { public void run() { settings(); } }),
+                size(dp(52), dp(48)));
+        main.addView(header);
+
+        search = new EditText(this);
+        search.setSingleLine(true);
+        search.setTextSize(15);
+        search.setTextColor(TEXT);
+        search.setHintTextColor(DIM);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        search.setBackground(round(SURFACE, dp(22)));
+        search.setPadding(dp(18), 0, dp(18), 0);
+        LinearLayout.LayoutParams lp = size(-1, dp(44));
+        lp.setMargins(dp(12), 0, dp(12), dp(4));
+        main.addView(search, lp);
+
+        LinearLayout bar = row();
+        String[] names = {"Library", "Discover", "Saved"};
+        for (int i = 0; i < 3; i++) {
+            final int n = i;
+            tabs[i] = label(14, DIM, true);
+            tabs[i].setText(names[i]);
+            tabs[i].setGravity(Gravity.CENTER);
+            tabs[i].setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    tab = n;
+                    typing = false;
+                    opened = null;
+                    hideKeyboard();
+                    setSearch("");
+                    refresh();
+                    list.setSelection(0);
+                }
+            });
+            bar.addView(tabs[i], weighted(0, dp(44)));
+        }
+        main.addView(bar);
+
+        FrameLayout content = new FrameLayout(this);
+        list = new ListView(this);
+        list.setDivider(new ColorDrawable(0));
+        list.setDividerHeight(0);
+        list.setCacheColorHint(BG);
+        list.setSelector(new ColorDrawable(0));
+        list.setVerticalScrollBarEnabled(false);
+        adapter = new Rows();
+        list.setAdapter(adapter);
+        content.addView(list);
+        empty = new TextView(this);
+        empty.setTextColor(DIM);
+        empty.setTextSize(14);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(dp(32), 0, dp(32), 0);
+        content.addView(empty);
+        main.addView(content, weighted(-1, 0));
+
+        buildMini(main);
+        full = buildFull();
+        full.setVisibility(View.GONE);
+        root.addView(full);
+        upNext = buildUpNext();
+        upNext.setVisibility(View.GONE);
+        root.addView(upNext);
         setContentView(root);
 
-        localTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
-            showingOnline=false;localPanel.setVisibility(View.VISIBLE);onlinePanel.setVisibility(View.GONE);
-            localTab.setBackground(shape(0xff087f70,17));onlineTab.setBackground(shape(0xff202a31,17));
-        }});
-        onlineTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
-            showingOnline=true;localPanel.setVisibility(View.GONE);onlinePanel.setVisibility(View.VISIBLE);
-            onlineTab.setBackground(shape(0xff087f70,17));localTab.setBackground(shape(0xff202a31,17));
-        }});
-        search.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
-            hideKeyboard();String q=searchBox.getText().toString().trim();if(q.length()>0)searchOnline(q);
-        }});
-        searchBox.setOnEditorActionListener(new TextView.OnEditorActionListener(){public boolean onEditorAction(TextView v,int actionId,android.view.KeyEvent event){
-            if(actionId==EditorInfo.IME_ACTION_SEARCH){hideKeyboard();String q=searchBox.getText().toString().trim();if(q.length()>0)searchOnline(q);return true;}return false;
-        }});
-        localList.setOnItemClickListener(new AdapterView.OnItemClickListener(){public void onItemClick(AdapterView<?> a,View v,int p,long id){playLocal(p);}});
-        onlineList.setOnItemClickListener(new AdapterView.OnItemClickListener(){public void onItemClick(AdapterView<?> a,View v,int p,long id){playOnline(p);}});
-        onlineList.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener(){public boolean onItemLongClick(AdapterView<?> a,View v,final int p,long id){
-            final OnlineSong song=onlineSongs.get(p);
-            final String[] actions={"Play now","Download to phone","Cancel"};
-            new android.app.AlertDialog.Builder(MainActivity.this).setTitle(song.title).setItems(actions,new android.content.DialogInterface.OnClickListener(){
-                public void onClick(android.content.DialogInterface d,int which){
-                    if(which==0)playOnline(p);
-                    else if(which==1){onlineCurrent=p;downloadSelectedOnline();}
+        list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            public void onItemClick(AdapterView<?> a, View v, int p, long id) {
+                if (rows.get(p) instanceof Entry) ((Entry) rows.get(p)).tap.run();
+                else playRow(p);
+            }
+        });
+        list.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            public boolean onItemLongClick(AdapterView<?> a, View v, int p, long id) {
+                Object row = rows.get(p);
+                if (row instanceof Track) menu((Track) row);
+                else if (row instanceof Entry && ((Entry) row).hold != null) ((Entry) row).hold.run();
+                return true;
+            }
+        });
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+                if (settingText) return;
+                if (tab == DISCOVER) {
+                    typing = true;
+                    askSuggestions();
                 }
-            }).show();return true;
-        }});
-        playPause.setOnClickListener(new View.OnClickListener(){public void onClick(View v){toggle();}});
-        prev.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
-            if(showingOnline){if(onlineCurrent>0)playOnline(onlineCurrent-1);}else if(localCurrent>0)playLocal(localCurrent-1);
-        }});
-        next.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
-            if(showingOnline){if(onlineCurrent+1<onlineSongs.size())playOnline(onlineCurrent+1);}else if(localCurrent+1<localSongs.size())playLocal(localCurrent+1);
-        }});
-    }
-    private void loadLocal(){
-        localSongs.clear();localAdapter.clear();Cursor c=null;
-        try{
-            String[] cols={MediaStore.Audio.Media._ID,MediaStore.Audio.Media.TITLE,MediaStore.Audio.Media.ARTIST};
-            c=getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,cols,MediaStore.Audio.Media.IS_MUSIC+"!=0",null,MediaStore.Audio.Media.TITLE+" ASC");
-            if(c!=null)while(c.moveToNext()){Song s=new Song(c.getLong(0),c.getString(1),c.getString(2));localSongs.add(s);localAdapter.add(s.title+"\n"+s.artist);}
-        }catch(Exception e){status.setText("Local scan failed");}finally{if(c!=null)c.close();}
-        if(localSongs.isEmpty())status.setText("Your music, in one place · No local songs yet");
-        else status.setText(localSongs.size()+" songs on this device");
-    }
-    private void hideKeyboard(){try{InputMethodManager imm=(InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);if(imm!=null)imm.hideSoftInputFromWindow(searchBox.getWindowToken(),0);searchBox.clearFocus();}catch(Exception ignored){}}
-    private void searchOnline(final String query){
-        status.setText("Searching online…");onlineAdapter.clear();onlineSongs.clear();
-        new AsyncTask<Void,Void,String>(){
-            protected String doInBackground(Void... v){
-                try{return request("/api/v1/search?q="+URLEncoder.encode(query,"UTF-8")+"&type=video&region=PH");}
-                catch(Exception e){return "ERROR:"+e.getMessage();}
+                refresh();
             }
-            protected void onPostExecute(String result){
-                if(result==null||result.startsWith("ERROR:")){status.setText("Search failed. Try again later.");Toast.makeText(MainActivity.this,"Online search unavailable: "+(result==null?"no response":result.substring(6))+". Check that this is version 0.2 and Wi-Fi is connected.",Toast.LENGTH_LONG).show();return;}
-                try{
-                    JSONArray arr=new JSONArray(result);
-                    for(int i=0;i<arr.length();i++){JSONObject o=arr.getJSONObject(i);if("video".equals(o.optString("type"))){OnlineSong s=new OnlineSong(o.optString("videoId"),o.optString("title","Untitled"),o.optString("author",""));if(s.id.length()>0){onlineSongs.add(s);onlineAdapter.add(s.title+"\n"+s.author);}}}
-                    status.setText(onlineSongs.size()+" online results. Tap one to play.");
-                    if(onlineSongs.isEmpty())status.setText("No results found");
-                }catch(Exception e){status.setText("Could not read search results");}
+            public void afterTextChanged(Editable s) { }
+        });
+        search.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            public void onFocusChange(View v, boolean focused) { if (focused) startTyping(); }
+        });
+        search.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { startTyping(); }
+        });
+        search.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            public boolean onEditorAction(TextView v, int action, KeyEvent event) {
+                if (event != null && event.getAction() != KeyEvent.ACTION_DOWN) return true;
+                String q = v.getText().toString().trim();
+                if (tab == DISCOVER && q.length() > 0) submit(q);
+                else hideKeyboard();
+                return true;
             }
-        }.execute();
-    }
-    private void playLocal(int p){
-        if(p<0||p>=localSongs.size())return;final Song s=localSongs.get(p);localCurrent=p;startPlayer(s.title+" — "+s.artist,null,s.uri().toString());
-    }
-    private void playOnline(final int p){
-        if(p<0||p>=onlineSongs.size())return;final OnlineSong s=onlineSongs.get(p);onlineCurrent=p;
-        status.setText("Getting audio stream…");nowPlaying.setText(s.title);playPause.setText("WAIT");
-        new AsyncTask<Void,Void,String>(){
-            protected String doInBackground(Void... v){
-                try{
-                    JSONObject video=new JSONObject(request("/api/v1/videos/"+s.id+"?local=true"));
-                    JSONArray formats=video.optJSONArray("adaptiveFormats");
-                    if(formats!=null){
-                        String fallback=null;int best=-1;
-                        for(int i=0;i<formats.length();i++){
-                            JSONObject f=formats.getJSONObject(i);String type=f.optString("type");String url=f.optString("url");
-                            if(type.startsWith("audio/mp4") && type.toLowerCase().contains("mp4a") && url.length()>0){int rate=f.optInt("bitrate",0);if(rate>best){best=rate;fallback=url;}}
-                        }
-                        if(fallback!=null)return "URL:"+fallback;
-                    }
-                    return "ERROR:No compatible MP4 audio stream";
-                }catch(Exception e){return "ERROR:"+e.getMessage();}
-            }
-            protected void onPostExecute(String stream){
-                if(stream==null||stream.startsWith("ERROR:")){status.setText("Could not get stream");playPause.setText("PLAY");Toast.makeText(MainActivity.this,"Streaming failed: "+(stream==null?"no response":stream.substring(6)),Toast.LENGTH_LONG).show();return;}
-                if(!stream.startsWith("URL:")){status.setText("Invalid stream response");playPause.setText("PLAY");return;}
-                status.setText("Downloading audio for Android 4.4…");
-                new AsyncTask<String,Void,String>(){
-                    protected String doInBackground(String... args){
-                        try{return downloadAudio(args[0],s.id);}
-                        catch(Exception e){return "ERROR:"+e.getMessage();}
-                    }
-                    protected void onPostExecute(String file){
-                        if(file==null||file.startsWith("ERROR:")){
-                            status.setText("Audio download failed");playPause.setText("PLAY");
-                            Toast.makeText(MainActivity.this,"Stream download failed: "+(file==null?"no response":file.substring(6)),Toast.LENGTH_LONG).show();return;
-                        }
-                        startPlayer(s.title+" — "+s.author,null,file);
-                    }
-                }.execute(stream.substring(4));
-            }
-        }.execute();
+        });
     }
 
-    private void downloadSelectedOnline(){
-        if(onlineCurrent<0||onlineCurrent>=onlineSongs.size()){
-            Toast.makeText(this,"Select an online song first.",Toast.LENGTH_SHORT).show();return;
-        }
-        final OnlineSong song=onlineSongs.get(onlineCurrent);
-        status.setText("Preparing download…");
-        new AsyncTask<Void,Void,String>(){
-            protected String doInBackground(Void... v){
-                try{
-                    JSONObject video=new JSONObject(request("/api/v1/videos/"+song.id+"?local=true"));
-                    JSONArray formats=video.optJSONArray("adaptiveFormats");String url=null;int best=-1;
-                    if(formats!=null)for(int i=0;i<formats.length();i++){
-                        JSONObject f=formats.getJSONObject(i);String type=f.optString("type");String u=f.optString("url");
-                        if(type.startsWith("audio/mp4")&&type.toLowerCase().contains("mp4a")&&u.length()>0){
-                            int rate=f.optInt("bitrate",0);if(rate>best){best=rate;url=u;}
+    // ---- search as you type ----
+
+    private void setSearch(String text) {
+        settingText = true;
+        search.setText(text);
+        search.setSelection(search.length());
+        settingText = false;
+    }
+
+    private void startTyping() {
+        if (tab != DISCOVER || typing) return;
+        typing = true;
+        askSuggestions();
+        refresh();
+    }
+
+    private final Runnable suggestLater = new Runnable() {
+        public void run() {
+            final String q = search.getText().toString().trim();
+            if (q.length() == 0) return;
+            final int number = suggestNumber;
+            new Thread() {
+                @Override public void run() {
+                    final ArrayList<String> found = Api.suggest(q);
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (number != suggestNumber) return; // typed on since
+                            suggestions.clear();
+                            suggestions.addAll(found);
+                            if (typing) refresh();
                         }
-                    }
-                    if(url==null)throw new Exception("No compatible AAC audio stream");
-                    java.io.File music=android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC);
-                    java.io.File folder=new java.io.File(music,"Kitchord Legacy");
-                    if(!folder.exists()&&!folder.mkdirs())throw new Exception("Cannot create Music/Kitchord Legacy");
-                    String safe=song.title.replace('/','_').replace(':','_').trim();
-                    if(safe.length()==0)safe="Kitchord song";
-                    java.io.File target=new java.io.File(folder,safe+"_"+song.id+".m4a");
-                    java.io.File temp=new java.io.File(folder,safe+"_"+song.id+".part");
-                    HttpURLConnection con=(HttpURLConnection)new URL(url).openConnection();
-                    con.setConnectTimeout(20000);con.setReadTimeout(90000);con.setInstanceFollowRedirects(true);
-                    con.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 4.4) AppleWebKit/537.36 Chrome/80.0 Mobile Safari/537.36");
-                    con.setRequestProperty("Accept","*/*");
-                    int code=con.getResponseCode();
-                    if(code<200||code>=300){con.disconnect();throw new Exception("Audio server HTTP "+code);}
-                    InputStream in=con.getInputStream();java.io.FileOutputStream out=new java.io.FileOutputStream(temp);
-                    byte[] buf=new byte[16384];int n;long total=0;
-                    while((n=in.read(buf))!=-1){out.write(buf,0,n);total+=n;}
-                    out.close();in.close();con.disconnect();
-                    if(total<1024){temp.delete();throw new Exception("Audio response too small");}
-                    if(target.exists())target.delete();
-                    if(!temp.renameTo(target))throw new Exception("Could not finish saving file");
-                    return target.getAbsolutePath();
-                }catch(Exception e){return "ERROR:"+e.getMessage();}
-            }
-            protected void onPostExecute(String result){
-                if(result==null||result.startsWith("ERROR:")){
-                    status.setText("Download failed");
-                    Toast.makeText(MainActivity.this,result==null?"Download failed":result.substring(6),Toast.LENGTH_LONG).show();return;
+                    });
                 }
-                android.media.MediaScannerConnection.scanFile(MainActivity.this,new String[]{result},new String[]{"audio/mp4"},null);
-                status.setText("Downloaded to Music/Kitchord Legacy");
-                Toast.makeText(MainActivity.this,"Song saved locally.",Toast.LENGTH_LONG).show();
-                loadLocal();
-            }
-        }.execute();
+            }.start();
+        }
+    };
+
+    /** Waits for a short pause in typing before asking. */
+    private void askSuggestions() {
+        suggestNumber++;
+        ui.removeCallbacks(suggestLater);
+        if (search.getText().toString().trim().length() == 0) suggestions.clear();
+        else ui.postDelayed(suggestLater, 300);
     }
 
-    private void pruneAudioCache(String keepVideoId){
-        java.io.File[] files=getCacheDir().listFiles();
-        if(files==null)return;
-        String keepName="audio_"+keepVideoId+".m4a";
-        for(int i=0;i<files.length;i++){
-            String name=files[i].getName();
-            if(name.startsWith("audio_") && !name.equals(keepName) && (name.endsWith(".m4a") || name.endsWith(".part")))files[i].delete();
+    private void submit(String q) {
+        setSearch(q);
+        typing = false;
+        suggestNumber++;
+        ui.removeCallbacks(suggestLater);
+        hideKeyboard();
+        player.store.searched(q);
+        searchOnline(q);
+    }
+
+    private void buildMini(LinearLayout main) {
+        LinearLayout box = column();
+        box.setBackgroundColor(SURFACE);
+        FrameLayout track = new FrameLayout(this);
+        miniProgress = new View(this);
+        miniProgress.setBackgroundColor(ACCENT);
+        miniProgress.setPivotX(0);
+        miniProgress.setScaleX(0);
+        track.addView(miniProgress);
+        box.addView(track, size(-1, dp(2)));
+
+        LinearLayout line = row();
+        line.setPadding(dp(12), dp(8), dp(6), dp(8));
+        miniArt = cover(dp(6));
+        line.addView(miniArt, size(dp(48), dp(48)));
+        LinearLayout words = column();
+        words.setPadding(dp(12), 0, dp(8), 0);
+        miniTitle = label(14, TEXT, true);
+        miniSub = label(12, DIM, false);
+        words.addView(miniTitle);
+        words.addView(miniSub);
+        line.addView(words, weighted(0, -2));
+        miniPlay = button(Icon.PLAY, TEXT, 0.55f, "Play or pause", new Runnable() { public void run() { player.toggle(); } });
+        line.addView(miniPlay, size(dp(48), dp(48)));
+        line.addView(button(Icon.NEXT, TEXT, 0.55f, "Next", new Runnable() { public void run() { player.next(); } }), size(dp(48), dp(48)));
+        box.addView(line);
+        box.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                hideKeyboard();
+                full.setVisibility(View.VISIBLE);
+                onPlayerChanged();
+            }
+        });
+        mini = box;
+        main.addView(box);
+    }
+
+    private View buildFull() {
+        LinearLayout page = column();
+        page.setBackgroundColor(BG);
+        page.setClickable(true); // don't pass touches to the list behind
+        page.setPadding(dp(20), dp(4), dp(20), dp(12));
+
+        LinearLayout top = row();
+        top.addView(button(Icon.DOWN, TEXT, 0.55f, "Close player", new Runnable() {
+            public void run() { full.setVisibility(View.GONE); }
+        }), size(dp(48), dp(48)));
+        top.addView(new View(this), size(dp(48), dp(1))); // keeps the status text centred
+        fullStatus = label(12, DIM, true);
+        fullStatus.setGravity(Gravity.CENTER);
+        top.addView(fullStatus, weighted(0, -2));
+        top.addView(button(Icon.TIMER, TEXT, 0.55f, "Sleep timer", new Runnable() { public void run() { sleepDialog(); } }), size(dp(48), dp(48)));
+        top.addView(button(Icon.QUEUE, TEXT, 0.55f, "Up next", new Runnable() { public void run() { showUpNext(); } }), size(dp(48), dp(48)));
+        page.addView(top);
+
+        fullArt = cover(dp(12));
+        fullArt.setBackgroundColor(BG);
+        LinearLayout.LayoutParams lp = weighted(-1, 0);
+        lp.setMargins(0, dp(12), 0, dp(16));
+        page.addView(fullArt, lp);
+
+        LinearLayout info = row();
+        LinearLayout words = column();
+        fullTitle = label(20, TEXT, true);
+        fullTitle.setSingleLine(false);
+        fullTitle.setMaxLines(2);
+        fullArtist = label(15, DIM, false);
+        words.addView(fullTitle);
+        words.addView(fullArtist);
+        info.addView(words, weighted(0, -2));
+        fullLike = button(Icon.HEART, TEXT, 0.55f, "Favorite", new Runnable() {
+            public void run() {
+                if (player.current() == null) return;
+                player.store.toggleFavorite(player.current());
+                onPlayerChanged();
+                refresh();
+            }
+        });
+        info.addView(fullLike, size(dp(48), dp(48)));
+        fullSave = button(Icon.SAVE, TEXT, 0.55f, "Save to phone", new Runnable() {
+            public void run() { if (player.current() != null) player.save(player.current()); }
+        });
+        info.addView(fullSave, size(dp(48), dp(48)));
+        page.addView(info);
+
+        seek = new SeekBar(this);
+        seek.setMax(1000);
+        seek.getProgressDrawable().setColorFilter(ACCENT, android.graphics.PorterDuff.Mode.SRC_IN);
+        if (Build.VERSION.SDK_INT >= 21) seek.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        else seek.setThumb(thumb());
+        seek.setPadding(dp(8), dp(10), dp(8), dp(10));
+        lp = size(-1, -2);
+        lp.topMargin = dp(10);
+        page.addView(seek, lp);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int p, boolean user) {
+                if (user) elapsed.setText(Track.time((int) (player.duration() * (long) p / 1000000)));
+            }
+            public void onStartTrackingTouch(SeekBar s) { seeking = true; }
+            public void onStopTrackingTouch(SeekBar s) {
+                seeking = false;
+                player.seek((int) (player.duration() * (long) s.getProgress() / 1000));
+            }
+        });
+
+        LinearLayout times = row();
+        times.setPadding(dp(8), 0, dp(8), 0);
+        elapsed = label(12, DIM, false);
+        total = label(12, DIM, false);
+        total.setGravity(Gravity.RIGHT);
+        times.addView(elapsed, weighted(0, -2));
+        times.addView(total, weighted(0, -2));
+        page.addView(times);
+
+        LinearLayout controls = row();
+        controls.setGravity(Gravity.CENTER);
+        fullShuffle = button(Icon.SHUFFLE, DIM, 0.5f, "Shuffle", new Runnable() {
+            public void run() { player.setShuffle(!player.queue.shuffle); }
+        });
+        fullRepeat = button(Icon.REPEAT, DIM, 0.5f, "Repeat", new Runnable() {
+            public void run() {
+                player.repeat = (player.repeat + 1) % 3;
+                onPlayerChanged();
+            }
+        });
+        ImageView previous = button(Icon.PREV, TEXT, 0.6f, "Previous", new Runnable() { public void run() { player.previous(); } });
+        ImageView next = button(Icon.NEXT, TEXT, 0.6f, "Next", new Runnable() { public void run() { player.next(); } });
+        fullPlay = button(Icon.PLAY, BG, 0.45f, "Play or pause", new Runnable() { public void run() { player.toggle(); } });
+        fullPlay.setBackground(round(ACCENT, dp(36)));
+        View[] parts = {fullShuffle, previous, fullPlay, next, fullRepeat};
+        for (int i = 0; i < parts.length; i++) {
+            int d = i == 2 ? dp(72) : dp(52);
+            controls.addView(parts[i], size(d, d));
+            if (i < parts.length - 1) controls.addView(new View(this), weighted(0, 1));
+        }
+        lp = size(-1, -2);
+        lp.topMargin = dp(10);
+        page.addView(controls, lp);
+
+        LinearLayout bar = row();
+        bar.setBackground(pressable(SURFACE, dp(10)));
+        bar.setPadding(dp(8), dp(6), dp(8), dp(6));
+        nextArt = cover(dp(6));
+        bar.addView(nextArt, size(dp(40), dp(40)));
+        LinearLayout nextWords = column();
+        nextWords.setPadding(dp(12), 0, 0, 0);
+        TextView caption = label(11, ACCENT, true);
+        caption.setText("UP NEXT");
+        nextTitle = label(13, TEXT, false);
+        nextWords.addView(caption);
+        nextWords.addView(nextTitle);
+        bar.addView(nextWords, weighted(0, -2));
+        bar.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showUpNext(); } });
+        nextBar = bar;
+        lp = size(-1, -2);
+        lp.topMargin = dp(10);
+        page.addView(bar, lp);
+        return page;
+    }
+
+    private Drawable thumb() {
+        GradientDrawable d = round(ACCENT, dp(8));
+        d.setShape(GradientDrawable.OVAL);
+        d.setSize(dp(16), dp(16));
+        return d;
+    }
+
+    // ---- rows ----
+
+    /** A row that is not a song: a suggestion, a playlist or an action. */
+    private static final class Entry {
+        final int icon;
+        final String title, sub;
+        final Runnable tap;
+        Runnable hold, side; // long press, and the button at the right
+        int sideIcon;
+        Entry(int icon, String title, String sub, Runnable tap) {
+            this.icon = icon;
+            this.title = title;
+            this.sub = sub;
+            this.tap = tap;
         }
     }
 
-    private String downloadAudio(String address,String videoId)throws Exception{
-        HttpURLConnection c=null;
-        java.io.File target=new java.io.File(getCacheDir(),"audio_"+videoId+".m4a");
-        java.io.File temp=new java.io.File(getCacheDir(),"audio_"+videoId+".part");
-        pruneAudioCache(videoId);
-        if(target.exists() && target.length()>1024)return target.getAbsolutePath();
-        try{
-            c=(HttpURLConnection)new URL(address).openConnection();
-            c.setInstanceFollowRedirects(true);
-            c.setConnectTimeout(20000);c.setReadTimeout(60000);
-            c.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 4.4) AppleWebKit/537.36 Chrome/80.0 Mobile Safari/537.36");
-            c.setRequestProperty("Accept","*/*");
-            c.setRequestProperty("Connection","keep-alive");
-            int code=c.getResponseCode();
-            if(code<200||code>=300)throw new Exception("Audio server HTTP "+code);
-            String contentType=c.getContentType();
-            if(contentType!=null && (contentType.contains("text/html")||contentType.contains("application/json")))throw new Exception("Server returned "+contentType+" instead of audio");
-            InputStream in=c.getInputStream();
-            java.io.FileOutputStream out=new java.io.FileOutputStream(temp);
-            byte[] buffer=new byte[16384];int count;long total=0;
-            while((count=in.read(buffer))!=-1){out.write(buffer,0,count);total+=count;}
-            out.flush();out.close();in.close();
-            if(total<1024)throw new Exception("Audio response too small ("+total+" bytes)");
-            if(target.exists())target.delete();
-            if(!temp.renameTo(target))throw new Exception("Could not save audio cache");
-            return target.getAbsolutePath();
-        }finally{if(c!=null)c.disconnect();if(temp.exists())temp.delete();}
-    }
-    private String request(String path)throws Exception{
-        String lastError="No Invidious server responded";
-        for(int i=0;i<APIS.length;i++){
-            HttpURLConnection c=null;
-            try{
-                c=(HttpURLConnection)new URL(APIS[i]+path).openConnection();
-                c.setConnectTimeout(10000);c.setReadTimeout(15000);
-                c.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 4.4) KitchordLegacy/0.3");
-                c.setRequestProperty("Accept","application/json");
-                int code=c.getResponseCode();
-                if(code!=200){lastError="Server "+(i+1)+" returned HTTP "+code;continue;}
-                InputStream in=c.getInputStream();
-                BufferedReader r=new BufferedReader(new InputStreamReader(in,"UTF-8"));
-                StringBuilder b=new StringBuilder();String line;
-                while((line=r.readLine())!=null)b.append(line);
-                r.close();return b.toString();
-            }catch(Exception e){lastError=e.getClass().getSimpleName()+": "+e.getMessage();}
-            finally{if(c!=null)c.disconnect();}
-        }
-        throw new Exception(lastError);
-    }
-    private void startPlayer(final String label,String unused,String source){
-        releasePlayer();currentLabel=label;nowPlaying.setText(label);status.setText("Loading audio…");playPause.setText("WAIT");
-        try{
-            player=new MediaPlayer();player.setAudioStreamType(AudioManager.STREAM_MUSIC);
-            if(source.startsWith("content:")) {
-                player.setDataSource(this,Uri.parse(source));
-            } else if(source.startsWith("/")) {
-                player.setDataSource(source);
-            } else {
-                Map<String,String> headers=new HashMap<String,String>();
-                headers.put("User-Agent","Mozilla/5.0 (Linux; Android 4.4) AppleWebKit/537.36 Chrome/80.0 Mobile Safari/537.36");
-                headers.put("Accept","*/*");
-                headers.put("Connection","keep-alive");
-                player.setDataSource(this,Uri.parse(source),headers);
-            }
-            player.setOnPreparedListener(new MediaPlayer.OnPreparedListener(){public void onPrepared(MediaPlayer mp){prepared=true;mp.start();playPause.setText("PAUSE");status.setText("Playing");}});
-            player.setOnCompletionListener(new MediaPlayer.OnCompletionListener(){public void onCompletion(MediaPlayer mp){if(showingOnline){if(onlineCurrent+1<onlineSongs.size())playOnline(onlineCurrent+1);else playPause.setText("PLAY");}else{if(localCurrent+1<localSongs.size())playLocal(localCurrent+1);else playPause.setText("PLAY");}}});
-            player.setOnErrorListener(new MediaPlayer.OnErrorListener(){public boolean onError(MediaPlayer mp,int what,int extra){
-                String detail="Playback error "+what+":"+extra;
-                if(extra==-1004)detail="Stream I/O error (-1004). Server rejected or disconnected the audio request.";
-                else if(extra==-1010)detail="Unsupported audio format (-1010).";
-                else if(extra==-1007)detail="Corrupt audio stream (-1007).";
-                status.setText(detail);playPause.setText("PLAY");
-                Toast.makeText(MainActivity.this,detail,Toast.LENGTH_LONG).show();
-                releasePlayer();return true;
-            }});
-            player.prepareAsync();
-        }catch(Exception e){status.setText("Cannot play audio: "+e.getMessage());playPause.setText("PLAY");releasePlayer();}
+    private final class Holder {
+        LinearLayout box;
+        ImageView art, side;
+        TextView title, sub;
+        Drawable coverBack, plainBack;
     }
 
-    private void showFullPlayer(){
-        final android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(22),dp(16),dp(22),dp(18));page.setBackgroundColor(0xff090a0e);
-        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
-        Button close=new Button(this);styleButton(close,"⌄");top.addView(close,new LinearLayout.LayoutParams(dp(48),dp(44)));
-        TextView heading=text("NOW PLAYING",11,0xffaab4c0);heading.setGravity(Gravity.CENTER);
-        top.addView(heading,new LinearLayout.LayoutParams(0,dp(44),1));
-        final Button more=new Button(this);styleButton(more,"⋮");top.addView(more,new LinearLayout.LayoutParams(dp(48),dp(44)));page.addView(top);
-        TextView art=text("♪",100,0xffb9b5ff);art.setGravity(Gravity.CENTER);art.setBackground(shape(0xff202a36,26));
-        LinearLayout.LayoutParams artLp=new LinearLayout.LayoutParams(-1,0,1);artLp.topMargin=dp(24);artLp.bottomMargin=dp(24);page.addView(art,artLp);
-        LinearLayout info=new LinearLayout(this);info.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout labels=new LinearLayout(this);labels.setOrientation(LinearLayout.VERTICAL);
-        TextView title=text(currentLabel,21,0xfff4f4f7);title.setTypeface(null,1);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(title);
-        String artistName=showingOnline&&onlineCurrent>=0&&onlineCurrent<onlineSongs.size()?onlineSongs.get(onlineCurrent).author:(localCurrent>=0&&localCurrent<localSongs.size()?localSongs.get(localCurrent).artist:"Kitchord Legacy");
-        labels.addView(text(artistName,15,0xff9ca3af));info.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-        final Button like=new Button(this);styleButton(like,favorite?"♥":"♡");like.setTextSize(22);info.addView(like,new LinearLayout.LayoutParams(dp(52),dp(48)));page.addView(info);
-        TextView from=text(showingOnline?"Playing from Discover":"Playing from Library",12,0xff87919d);LinearLayout.LayoutParams fromLp=new LinearLayout.LayoutParams(-1,-2);fromLp.topMargin=dp(6);page.addView(from,fromLp);
-        SeekBar seek=new SeekBar(this);seek.setMax(1000);LinearLayout.LayoutParams seekLp=new LinearLayout.LayoutParams(-1,-2);seekLp.topMargin=dp(22);page.addView(seek,seekLp);
-        LinearLayout times=new LinearLayout(this);TextView elapsed=text("0:00",12,0xffaab4c0);TextView duration=text("—:—",12,0xffaab4c0);times.addView(elapsed,new LinearLayout.LayoutParams(0,-2,1));duration.setGravity(Gravity.RIGHT);times.addView(duration,new LinearLayout.LayoutParams(0,-2,1));page.addView(times);
-        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);controls.setPadding(0,dp(18),0,dp(18));
-        Button prev=new Button(this);styleButton(prev,"|◀");prev.setTextSize(20);controls.addView(prev,new LinearLayout.LayoutParams(0,dp(62),1));
-        final Button play=new Button(this);styleButton(play,prepared&&player!=null&&player.isPlaying()?"Ⅱ":"▶");play.setTextSize(25);play.setBackground(shape(0xff0b8878,28));controls.addView(play,new LinearLayout.LayoutParams(0,dp(62),1.3f));
-        Button next=new Button(this);styleButton(next,"▶|");next.setTextSize(20);controls.addView(next,new LinearLayout.LayoutParams(0,dp(62),1));page.addView(controls);
-        page.addView(text("VOLUME",10,0xff9ca3af));SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(70);page.addView(volume);
-        Button queue=new Button(this);styleButton(queue,"QUEUE");LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-1,dp(44));qlp.topMargin=dp(10);page.addView(queue,qlp);
-        d.setContentView(page);d.show();d.getWindow().setLayout(-1,-1);
-        close.setOnClickListener(new View.OnClickListener(){public void onClick(View v){d.dismiss();}});
-        like.setOnClickListener(new View.OnClickListener(){public void onClick(View v){favorite=!favorite;like.setText(favorite?"♥":"♡");}});
-        more.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
-            android.widget.PopupMenu m=new android.widget.PopupMenu(MainActivity.this,more);
-            if(showingOnline)m.getMenu().add("Download to phone");
-            m.getMenu().add(favorite?"Remove from favorites":"Add to favorites");
-            m.setOnMenuItemClickListener(new android.widget.PopupMenu.OnMenuItemClickListener(){public boolean onMenuItemClick(android.view.MenuItem item){
-                if(item.getTitle().toString().equals("Download to phone"))downloadSelectedOnline();else{favorite=!favorite;like.setText(favorite?"♥":"♡");}return true;
-            }});m.show();
-        }});
-        play.setOnClickListener(new View.OnClickListener(){public void onClick(View v){toggle();play.setText(player!=null&&prepared&&player.isPlaying()?"Ⅱ":"▶");}});
-        prev.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(showingOnline){if(onlineCurrent>0)playOnline(onlineCurrent-1);}else if(localCurrent>0)playLocal(localCurrent-1);}});
-        next.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(showingOnline){if(onlineCurrent+1<onlineSongs.size())playOnline(onlineCurrent+1);}else if(localCurrent+1<localSongs.size())playLocal(localCurrent+1);}});
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean u){}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){if(player!=null&&prepared)player.seekTo((int)(player.getDuration()*b.getProgress()/1000f));}});
-        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean u){if(player!=null)player.setVolume(p/100f,p/100f);}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
-        queue.setOnClickListener(new View.OnClickListener(){public void onClick(View v){Toast.makeText(MainActivity.this,"Queue view is planned for a later update.",Toast.LENGTH_SHORT).show();}});
+    private Holder holder(View view) {
+        if (view != null) return (Holder) view.getTag();
+        Holder h = new Holder();
+        h.box = row();
+        h.box.setPadding(dp(12), dp(7), dp(4), dp(7));
+        h.art = cover(dp(6));
+        h.coverBack = h.art.getBackground();
+        h.plainBack = round(SURFACE, dp(6));
+        h.box.addView(h.art, size(dp(52), dp(52)));
+        LinearLayout words = column();
+        words.setPadding(dp(12), 0, dp(4), 0);
+        h.title = label(15, TEXT, false);
+        h.sub = label(12, DIM, false);
+        h.sub.setPadding(0, dp(3), 0, 0);
+        words.addView(h.title);
+        words.addView(h.sub);
+        h.box.addView(words, weighted(0, -2));
+        h.side = button(Icon.MORE, DIM, 0.45f, "More options", new Runnable() { public void run() { } });
+        h.side.setFocusable(false); // lets the row itself stay clickable
+        h.box.addView(h.side, size(dp(44), dp(52)));
+        h.box.setTag(h);
+        return h;
     }
-    private void toggle(){
-        if(player==null){if(showingOnline){if(onlineCurrent>=0)playOnline(onlineCurrent);}else if(!localSongs.isEmpty())playLocal(localCurrent<0?0:localCurrent);return;}
-        if(!prepared)return;
-        if(player.isPlaying()){player.pause();playPause.setText("PLAY");status.setText("Paused");}
-        else{player.start();playPause.setText("PAUSE");status.setText("Playing");}
+
+    private void bindSong(Holder h, Track t, boolean active, String sub, final Runnable more) {
+        h.art.setBackground(h.coverBack);
+        art.show(h.art, t, dp(52));
+        h.title.setText(t.title);
+        h.title.setTextColor(active ? ACCENT : TEXT);
+        h.sub.setVisibility(View.VISIBLE);
+        h.sub.setText(player.isCached(t) ? "✓  " + sub : sub);
+        h.box.setBackground(pressable(active ? SURFACE : BG, 0));
+        h.side.setVisibility(View.VISIBLE);
+        h.side.setImageDrawable(new Icon(Icon.MORE, DIM, 0.45f));
+        h.side.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { more.run(); } });
     }
-    private void releasePlayer(){prepared=false;if(player!=null){try{player.stop();}catch(Exception ignored){}try{player.release();}catch(Exception ignored){}player=null;}}
-    @Override protected void onDestroy(){releasePlayer();super.onDestroy();}
+
+    private final class Rows extends BaseAdapter {
+        public int getCount() { return rows.size(); }
+        public Object getItem(int p) { return rows.get(p); }
+        public long getItemId(int p) { return p; }
+        @Override public int getViewTypeCount() { return 2; }
+        @Override public int getItemViewType(int p) { return rows.get(p) instanceof String ? 1 : 0; }
+        @Override public boolean areAllItemsEnabled() { return false; }
+        @Override public boolean isEnabled(int p) { return !(rows.get(p) instanceof String); }
+
+        public View getView(int p, View view, ViewGroup parent) {
+            Object item = rows.get(p);
+            if (item instanceof String) {
+                TextView h = (TextView) view;
+                if (h == null) {
+                    h = label(12, ACCENT, true);
+                    h.setPadding(dp(16), dp(16), dp(16), dp(6));
+                }
+                h.setText((String) item);
+                return h;
+            }
+            Holder h = holder(view);
+            if (item instanceof Track) {
+                final Track t = (Track) item;
+                boolean active = player.current() != null && player.current().key().equals(t.key());
+                bindSong(h, t, active, t.subtitle(), new Runnable() { public void run() { menu(t); } });
+                return h.box;
+            }
+            final Entry e = (Entry) item;
+            h.art.setTag(null);
+            h.art.setBackground(h.plainBack);
+            h.art.setImageDrawable(new Icon(e.icon, DIM, 0.45f));
+            h.title.setText(e.title);
+            h.title.setTextColor(TEXT);
+            h.sub.setVisibility(e.sub == null ? View.GONE : View.VISIBLE);
+            h.sub.setText(e.sub);
+            h.box.setBackground(pressable(BG, 0));
+            h.side.setVisibility(e.side == null ? View.INVISIBLE : View.VISIBLE);
+            if (e.side != null) h.side.setImageDrawable(new Icon(e.sideIcon, DIM, 0.45f));
+            h.side.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { if (e.side != null) e.side.run(); }
+            });
+            return h.box;
+        }
+    }
+
+    private void refresh() {
+        for (int i = 0; i < 3; i++) {
+            tabs[i].setTextColor(i == tab ? TEXT : DIM);
+            android.graphics.drawable.LayerDrawable under =
+                    new android.graphics.drawable.LayerDrawable(new Drawable[]{round(ACCENT, dp(2))});
+            under.setLayerInset(0, dp(32), dp(41), dp(32), 0);
+            tabs[i].setBackground(i == tab ? under : null);
+        }
+        search.setHint(tab == DISCOVER ? "Search YouTube" : tab == LIBRARY ? "Filter your music" : "Filter saved songs");
+        String filter = tab == DISCOVER ? "" : search.getText().toString().trim().toLowerCase(Locale.getDefault());
+        rows.clear();
+        String note = "";
+        if (tab == LIBRARY) {
+            add(null, local, filter);
+            note = filter.length() > 0 ? "No match" : "No music on this phone yet.\nTry Discover.";
+        } else if (tab == DISCOVER) {
+            if (typing) addSuggestions();
+            else rows.addAll(results);
+            note = typing ? "Type a song or artist" : searchStatus;
+        } else if (opened != null && player.store.playlists.contains(opened)) {
+            addPlaylist(filter);
+        } else {
+            opened = null;
+            addSaved(filter);
+        }
+        empty.setText(note);
+        empty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
+        adapter.notifyDataSetChanged();
+    }
+
+    private void addSuggestions() {
+        String typed = search.getText().toString().trim();
+        ArrayList<String> words = new ArrayList<String>();
+        if (typed.length() == 0) words.addAll(player.store.searches);
+        else {
+            words.add(typed);
+            for (String s : suggestions) if (!s.equalsIgnoreCase(typed)) words.add(s);
+        }
+        for (final String word : words) {
+            final boolean old = typed.length() == 0;
+            Entry e = new Entry(old ? Icon.HISTORY : Icon.SEARCH, word, null, new Runnable() {
+                public void run() { submit(word); }
+            });
+            e.sideIcon = Icon.FILL;
+            e.side = new Runnable() {
+                public void run() {
+                    setSearch(word + " ");
+                    askSuggestions();
+                    refresh();
+                }
+            };
+            if (old) e.hold = new Runnable() {
+                public void run() {
+                    player.store.forgetSearch(word);
+                    refresh();
+                    toast("Removed from recent searches");
+                }
+            };
+            rows.add(e);
+        }
+    }
+
+    private void addSaved(String filter) {
+        rows.add("PLAYLISTS");
+        for (final Store.Playlist pl : player.store.playlists) {
+            if (!pl.name.toLowerCase(Locale.getDefault()).contains(filter)) continue;
+            Entry e = new Entry(Icon.LIST, pl.name, count(pl.tracks.size()), new Runnable() {
+                public void run() {
+                    opened = pl;
+                    hideKeyboard();
+                    setSearch("");
+                    refresh();
+                    list.setSelection(0);
+                }
+            });
+            e.hold = e.side = new Runnable() { public void run() { playlistMenu(pl); } };
+            e.sideIcon = Icon.MORE;
+            rows.add(e);
+        }
+        rows.add(new Entry(Icon.PLUS, "New playlist", null, new Runnable() {
+            public void run() { newPlaylist(new ArrayList<Track>()); }
+        }));
+        add("FAVORITES", player.store.favorites, filter);
+        add("RECENTLY PLAYED", player.store.recent, filter);
+    }
+
+    private void addPlaylist(String filter) {
+        final Store.Playlist pl = opened;
+        rows.add(new Entry(Icon.PREV, "Back to Saved", null, new Runnable() {
+            public void run() {
+                opened = null;
+                setSearch("");
+                refresh();
+            }
+        }));
+        rows.add(pl.name.toUpperCase(Locale.getDefault()) + "  ·  " + count(pl.tracks.size()));
+        if (pl.tracks.isEmpty()) {
+            rows.add(new Entry(Icon.PLUS, "No songs yet", "Use ⋮ on any song, then Add to playlist", new Runnable() {
+                public void run() { }
+            }));
+            return;
+        }
+        rows.add(new Entry(Icon.PLAY, "Play all", null, new Runnable() {
+            public void run() { playList(pl.tracks, false); }
+        }));
+        rows.add(new Entry(Icon.SHUFFLE, "Shuffle play", null, new Runnable() {
+            public void run() { playList(pl.tracks, true); }
+        }));
+        rows.add(new Entry(Icon.SAVE, "Download all", "Save this playlist for offline listening", new Runnable() {
+            public void run() { player.save(pl.tracks); }
+        }));
+        add(null, pl.tracks, filter);
+    }
+
+    private static String count(int n) { return n == 1 ? "1 song" : n + " songs"; }
+
+    private void add(String header, List<Track> tracks, String filter) {
+        boolean first = true;
+        for (Track t : tracks) {
+            if (filter.length() > 0 && !(t.title + " " + t.artist).toLowerCase(Locale.getDefault()).contains(filter)) continue;
+            if (first && header != null) rows.add(header);
+            first = false;
+            rows.add(t);
+        }
+    }
+
+    // ---- playing and menus ----
+
+    private void playList(List<Track> tracks, boolean shuffled) {
+        if (tracks.isEmpty()) return;
+        player.queue.shuffle = shuffled;
+        int start = shuffled ? new java.util.Random().nextInt(tracks.size()) : 0;
+        player.play(new ArrayList<Track>(tracks), start);
+    }
+
+    /** The tapped song and the other songs of its section become the queue. */
+    private void playRow(int p) {
+        if (p < 0 || p >= rows.size() || !(rows.get(p) instanceof Track)) return;
+        hideKeyboard();
+        if (tab == DISCOVER && player.store.autoplay()) {
+            // Search results are mostly versions of one song: queue just the tapped one.
+            player.play(new ArrayList<Track>(java.util.Collections.singletonList((Track) rows.get(p))), 0);
+            return;
+        }
+        int from = p;
+        while (from > 0 && rows.get(from - 1) instanceof Track) from--;
+        ArrayList<Track> songs = new ArrayList<Track>();
+        for (int i = from; i < rows.size() && rows.get(i) instanceof Track; i++) songs.add((Track) rows.get(i));
+        player.play(songs, p - from);
+    }
+
+    private AlertDialog.Builder dialog(String title) {
+        return new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle(title);
+    }
+
+    /** A list of choices, each with what it does. */
+    private void choose(String title, final ArrayList<String> names, final ArrayList<Runnable> actions) {
+        dialog(title).setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int which) { actions.get(which).run(); }
+        }).show();
+    }
+
+    private static void option(ArrayList<String> names, ArrayList<Runnable> actions, String name, Runnable action) {
+        names.add(name);
+        actions.add(action);
+    }
+
+    private void menu(final Track t) {
+        ArrayList<String> names = new ArrayList<String>();
+        ArrayList<Runnable> actions = new ArrayList<Runnable>();
+        option(names, actions, "Play", new Runnable() { public void run() {
+            for (int i = 0; i < rows.size(); i++)
+                if (rows.get(i) instanceof Track && ((Track) rows.get(i)).key().equals(t.key())) {
+                    playRow(i);
+                    return;
+                }
+        } });
+        option(names, actions, "Play next", new Runnable() { public void run() { player.playNext(t); } });
+        option(names, actions, "Add to queue", new Runnable() { public void run() { player.addToQueue(t); } });
+        commonOptions(t, names, actions);
+        final Store.Playlist pl = tab == SAVED ? opened : null;
+        final int at = pl == null ? -1 : pl.tracks.indexOf(t);
+        if (at >= 0) {
+            if (at > 0) option(names, actions, "Move up", new Runnable() { public void run() { reorder(pl, at, at - 1); } });
+            if (at < pl.tracks.size() - 1)
+                option(names, actions, "Move down", new Runnable() { public void run() { reorder(pl, at, at + 1); } });
+            option(names, actions, "Remove from playlist", new Runnable() {
+                public void run() {
+                    pl.tracks.remove(t);
+                    player.store.savePlaylists();
+                    refresh();
+                }
+            });
+        }
+        choose(t.title, names, actions);
+    }
+
+    private void commonOptions(final Track t, ArrayList<String> names, ArrayList<Runnable> actions) {
+        option(names, actions, "Add to playlist…", new Runnable() {
+            public void run() { addToPlaylist(java.util.Collections.singletonList(t)); }
+        });
+        option(names, actions, player.store.isFavorite(t) ? "Remove from favorites" : "Add to favorites", new Runnable() {
+            public void run() {
+                player.store.toggleFavorite(t);
+                refresh();
+                onPlayerChanged();
+            }
+        });
+        if (!t.local) option(names, actions, "Save to phone", new Runnable() { public void run() { player.save(t); } });
+    }
+
+    private void reorder(Store.Playlist pl, int from, int to) {
+        pl.tracks.add(to, pl.tracks.remove(from));
+        player.store.savePlaylists();
+        refresh();
+    }
+
+    private void addToPlaylist(final List<Track> songs) {
+        ArrayList<String> names = new ArrayList<String>();
+        ArrayList<Runnable> actions = new ArrayList<Runnable>();
+        option(names, actions, "+ New playlist", new Runnable() { public void run() { newPlaylist(songs); } });
+        for (final Store.Playlist pl : player.store.playlists)
+            option(names, actions, pl.name, new Runnable() { public void run() { addAll(pl, songs); } });
+        choose("Add to playlist", names, actions);
+    }
+
+    private void addAll(Store.Playlist pl, List<Track> songs) {
+        int added = 0;
+        for (Track t : songs) if (player.store.addTo(pl, t)) added++;
+        toast(added == 0 ? "Already in " + pl.name : "Added " + count(added) + " to " + pl.name);
+        refresh();
+    }
+
+    private interface Named { void name(String name); }
+
+    private void askName(String title, String current, final Named then) {
+        askText(title, current, "Playlist name", new Named() {
+            public void name(String name) { then.name(name.length() > 0 ? name : "My playlist"); }
+        });
+    }
+
+    private void askText(String title, String current, String hint, final Named then) {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(current);
+        input.setSelection(input.length());
+        input.setTextColor(TEXT);
+        input.setHint(hint);
+        input.setHintTextColor(DIM);
+        AlertDialog d = dialog(title).setView(input).setNegativeButton("Cancel", null)
+                .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface x, int which) {
+                        then.name(input.getText().toString().trim());
+                    }
+                }).create();
+        d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        d.show();
+    }
+
+    private void newPlaylist(final List<Track> songs) {
+        askName("New playlist", "", new Named() {
+            public void name(String name) {
+                Store.Playlist pl = player.store.create(name);
+                if (songs.isEmpty()) refresh(); else addAll(pl, songs);
+            }
+        });
+    }
+
+    private void playlistMenu(final Store.Playlist pl) {
+        ArrayList<String> names = new ArrayList<String>();
+        ArrayList<Runnable> actions = new ArrayList<Runnable>();
+        option(names, actions, "Play", new Runnable() { public void run() { playList(pl.tracks, false); } });
+        option(names, actions, "Shuffle play", new Runnable() { public void run() { playList(pl.tracks, true); } });
+        option(names, actions, "Download all", new Runnable() { public void run() { player.save(pl.tracks); } });
+        option(names, actions, "Rename", new Runnable() {
+            public void run() {
+                askName("Rename playlist", pl.name, new Named() {
+                    public void name(String name) {
+                        pl.name = name;
+                        player.store.savePlaylists();
+                        refresh();
+                    }
+                });
+            }
+        });
+        option(names, actions, "Delete", new Runnable() {
+            public void run() {
+                dialog("Delete “" + pl.name + "”?").setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete", new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int which) {
+                                player.store.delete(pl);
+                                refresh();
+                            }
+                        }).show();
+            }
+        });
+        choose(pl.name, names, actions);
+    }
+
+    private void sleepDialog() {
+        final int[] minutes = {0, 15, 30, 45, 60, -1};
+        dialog("Sleep timer").setItems(new String[]{"Off", "15 minutes", "30 minutes", "45 minutes", "1 hour", "End of this song"},
+                new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        player.setSleep(minutes[which]);
+                        toast(which == 0 ? "Sleep timer off" : "Sleep timer set");
+                    }
+                }).show();
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    // ---- settings ----
+
+    private void settings() {
+        hideKeyboard();
+        ArrayList<String> names = new ArrayList<String>();
+        ArrayList<Runnable> actions = new ArrayList<Runnable>();
+        option(names, actions, "Music servers", new Runnable() { public void run() { serverList(); } });
+        option(names, actions, "Data saver: " + (player.store.dataSaver() ? "ON" : "OFF"), new Runnable() {
+            public void run() {
+                player.store.setDataSaver(!player.store.dataSaver());
+                player.applySettings();
+                toast(player.store.dataSaver() ? "On mobile data, new covers won't download" : "Data saver off");
+            }
+        });
+        option(names, actions, "Back up playlists and favorites", new Runnable() {
+            public void run() { message("Backup", player.backup()); }
+        });
+        option(names, actions, "Restore backup", new Runnable() {
+            public void run() {
+                dialog("Restore backup?").setMessage("This replaces your current playlists, favorites and server list.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Restore", new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int which) {
+                                opened = null;
+                                message("Restore", player.restore());
+                                refresh();
+                            }
+                        }).show();
+            }
+        });
+        if (player.saveText() != null)
+            option(names, actions, "Stop downloads", new Runnable() { public void run() { player.stopSaving(); } });
+        choose("Settings", names, actions);
+    }
+
+    private void message(String title, String text) {
+        dialog(title).setMessage(text).setPositiveButton("OK", null).show();
+    }
+
+    private ArrayList<String> servers() {
+        ArrayList<String> list = player.store.servers();
+        if (list.isEmpty()) list.addAll(java.util.Arrays.asList(Api.DEFAULTS));
+        return list;
+    }
+
+    private void saveServers(List<String> list) {
+        player.store.setServers(list);
+        player.applySettings();
+    }
+
+    private void serverList() {
+        final ArrayList<String> list = servers();
+        ArrayList<String> names = new ArrayList<String>();
+        ArrayList<Runnable> actions = new ArrayList<Runnable>();
+        for (int i = 0; i < list.size(); i++) {
+            final int at = i;
+            option(names, actions, list.get(i).replace("https://", ""), new Runnable() {
+                public void run() { serverMenu(at); }
+            });
+        }
+        option(names, actions, "+ Add server", new Runnable() { public void run() { editServer(-1); } });
+        option(names, actions, "Test all servers", new Runnable() { public void run() { testServers(); } });
+        option(names, actions, "Reset to built-in list", new Runnable() {
+            public void run() {
+                saveServers(new ArrayList<String>());
+                serverList();
+            }
+        });
+        choose("Music servers (Invidious)", names, actions);
+    }
+
+    private void serverMenu(final int at) {
+        final ArrayList<String> list = servers();
+        ArrayList<String> names = new ArrayList<String>();
+        ArrayList<Runnable> actions = new ArrayList<Runnable>();
+        if (at > 0) option(names, actions, "Try this one first", new Runnable() {
+            public void run() {
+                list.add(0, list.remove(at));
+                saveServers(list);
+                serverList();
+            }
+        });
+        option(names, actions, "Edit", new Runnable() { public void run() { editServer(at); } });
+        if (list.size() > 1) option(names, actions, "Remove", new Runnable() {
+            public void run() {
+                list.remove(at);
+                saveServers(list);
+                serverList();
+            }
+        });
+        choose(list.get(at).replace("https://", ""), names, actions);
+    }
+
+    private void editServer(final int at) {
+        final ArrayList<String> list = servers();
+        askText(at < 0 ? "Add server" : "Edit server", at < 0 ? "" : list.get(at), "server.example.com", new Named() {
+            public void name(String typed) {
+                String address = Store.address(typed);
+                if (address == null) {
+                    toast("That isn't a server address");
+                    return;
+                }
+                if (at >= 0) list.set(at, address); else list.add(address);
+                saveServers(list);
+                serverList();
+            }
+        });
+    }
+
+    private void testServers() {
+        final ArrayList<String> list = servers();
+        final String[] results = new String[list.size()];
+        final AlertDialog d = dialog("Testing servers").setMessage("Please wait…").setPositiveButton("Close", null).create();
+        d.show();
+        for (int i = 0; i < list.size(); i++) {
+            final int at = i;
+            new Thread() {
+                @Override public void run() {
+                    final String result = Api.check(list.get(at));
+                    ui.post(new Runnable() {
+                        public void run() {
+                            results[at] = result;
+                            StringBuilder text = new StringBuilder();
+                            for (int j = 0; j < results.length; j++)
+                                text.append(list.get(j).replace("https://", "")).append('\n')
+                                        .append(results[j] == null ? "testing…" : results[j]).append("\n\n");
+                            d.setMessage(text.toString().trim());
+                        }
+                    });
+                }
+            }.start();
+        }
+    }
+
+    // ---- up next ----
+
+    private View buildUpNext() {
+        LinearLayout page = column();
+        page.setBackgroundColor(BG);
+        page.setClickable(true);
+        LinearLayout top = row();
+        top.setPadding(dp(8), dp(4), dp(8), dp(4));
+        top.addView(button(Icon.DOWN, TEXT, 0.55f, "Close", new Runnable() {
+            public void run() { upNext.setVisibility(View.GONE); }
+        }), size(dp(48), dp(48)));
+        TextView heading = label(18, TEXT, true);
+        heading.setText("Up next");
+        heading.setPadding(dp(8), 0, 0, 0);
+        top.addView(heading, weighted(0, -2));
+        autoplay = new CheckBox(this);
+        autoplay.setText("Autoplay");
+        autoplay.setTextColor(TEXT);
+        autoplay.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { player.setAutoplay(autoplay.isChecked()); }
+        });
+        top.addView(autoplay, size(-2, -2));
+        top.addView(button(Icon.PLUS, TEXT, 0.55f, "Save queue as playlist", new Runnable() {
+            public void run() { addToPlaylist(new ArrayList<Track>(player.queue.items)); }
+        }), size(dp(48), dp(48)));
+        page.addView(top);
+
+        upStatus = label(13, DIM, false);
+        upStatus.setPadding(dp(16), dp(4), dp(16), dp(8));
+        page.addView(upStatus);
+
+        upList = new ListView(this);
+        upList.setDivider(new ColorDrawable(0));
+        upList.setDividerHeight(0);
+        upList.setCacheColorHint(BG);
+        upList.setSelector(new ColorDrawable(0));
+        upAdapter = new BaseAdapter() {
+            public int getCount() { return upTracks.size(); }
+            public Object getItem(int p) { return upTracks.get(p); }
+            public long getItemId(int p) { return p; }
+            public View getView(final int p, View view, ViewGroup parent) {
+                Holder h = holder(view);
+                Track t = upTracks.get(p);
+                boolean active = p == player.queue.index;
+                String sub = active ? "Now playing  ·  " + t.artist
+                        : player.queue.isSuggested(t) ? "Suggested  ·  " + t.subtitle() : t.subtitle();
+                bindSong(h, t, active, sub, new Runnable() { public void run() { queueMenu(p); } });
+                return h.box;
+            }
+        };
+        upList.setAdapter(upAdapter);
+        upList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            public void onItemClick(AdapterView<?> a, View v, int p, long id) { player.playAt(p); }
+        });
+        upList.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            public boolean onItemLongClick(AdapterView<?> a, View v, int p, long id) {
+                queueMenu(p);
+                return true;
+            }
+        });
+        page.addView(upList, weighted(-1, 0));
+        return page;
+    }
+
+    private void showUpNext() {
+        if (player.current() == null) return;
+        upNext.setVisibility(View.VISIBLE);
+        onPlayerChanged();
+        upList.setSelection(Math.max(0, player.queue.index));
+    }
+
+    private void queueMenu(final int p) {
+        if (p < 0 || p >= player.queue.items.size()) return;
+        final Track t = player.queue.items.get(p);
+        ArrayList<String> names = new ArrayList<String>();
+        ArrayList<Runnable> actions = new ArrayList<Runnable>();
+        option(names, actions, "Play", new Runnable() { public void run() { player.playAt(player.queue.items.indexOf(t)); } });
+        if (p > 0) option(names, actions, "Move up", new Runnable() { public void run() { shift(t, -1); } });
+        if (p < player.queue.items.size() - 1)
+            option(names, actions, "Move down", new Runnable() { public void run() { shift(t, 1); } });
+        if (p != player.queue.index) option(names, actions, "Remove from queue", new Runnable() {
+            public void run() { player.removeFromQueue(player.queue.items.indexOf(t)); }
+        });
+        commonOptions(t, names, actions);
+        choose(t.title, names, actions);
+    }
+
+    /** Looks the song up again, since the queue may have changed while the menu was open. */
+    private void shift(Track t, int by) {
+        int at = player.queue.items.indexOf(t);
+        if (at >= 0) player.moveInQueue(at, at + by);
+    }
+
+    // ---- data ----
+
+    private void loadLocal() {
+        local.clear();
+        Cursor c = null;
+        try {
+            String[] cols = {MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
+                    MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.DATA};
+            c = getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols,
+                    MediaStore.Audio.Media.IS_MUSIC + "!=0", null, MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC");
+            // Our downloads are named "title_<video id>.m4a".
+            java.util.regex.Pattern ours = java.util.regex.Pattern.compile("/Kitchord Legacy/.*_([A-Za-z0-9_-]{11})\\.m4a$");
+            while (c != null && c.moveToNext()) {
+                String title = c.getString(1), artist = c.getString(2), path = c.getString(5), video = "";
+                int seconds = c.getInt(4) / 1000;
+                java.util.regex.Matcher m = path == null ? null : ours.matcher(path);
+                if (m != null && m.find()) {
+                    video = m.group(1);
+                    Track known = player.store.info(video);
+                    if (known != null) {
+                        title = known.title;
+                        artist = known.artist;
+                        if (seconds == 0) seconds = known.seconds;
+                    } else if (title != null) title = title.replace("_" + video, "");
+                }
+                local.add(new Track(true, c.getString(0), title, artist, c.getLong(3), seconds).from(video));
+            }
+        } catch (Exception e) {
+            // No permission or no storage: the list just stays empty.
+        } finally {
+            if (c != null) c.close();
+        }
+    }
+
+    private void searchOnline(final String query) {
+        final int number = ++searchNumber;
+        results.clear();
+        searchStatus = "Searching…";
+        refresh();
+        final Handler main = new Handler();
+        new Thread() {
+            @Override public void run() {
+                ArrayList<Track> found = null;
+                String error = null;
+                try { found = Api.search(query); }
+                catch (Exception e) { error = e.getMessage(); }
+                final ArrayList<Track> list = found;
+                final String why = error;
+                main.post(new Runnable() {
+                    public void run() {
+                        if (number != searchNumber) return;
+                        if (list != null) results.addAll(list);
+                        searchStatus = list == null ? "Search failed. Check Wi-Fi and TLS fix.\n" + why : "No results";
+                        if (!isFinishing()) refresh();
+                    }
+                });
+            }
+        }.start();
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(search.getWindowToken(), 0);
+        search.clearFocus();
+    }
+
+    // ---- player state on screen ----
+
+    @Override public void onPlayerChanged() {
+        if (player.errorReport != null) {
+            dialog("Couldn't get the audio").setMessage(player.errorReport).setPositiveButton("OK", null).show();
+            player.errorReport = null;
+        }
+        if (player.libraryChanged) {
+            player.libraryChanged = false;
+            loadLocal();
+            refresh();
+        }
+        Track t = player.current();
+        mini.setVisibility(t == null ? View.GONE : View.VISIBLE);
+        adapter.notifyDataSetChanged();
+        if (t == null) {
+            full.setVisibility(View.GONE);
+            upNext.setVisibility(View.GONE);
+            return;
+        }
+        int icon = player.isPlaying() ? Icon.PAUSE : Icon.PLAY;
+        miniPlay.setImageDrawable(new Icon(icon, TEXT, 0.55f));
+        miniTitle.setText(t.title);
+        miniSub.setText(player.message.length() > 0 ? player.message : t.artist);
+        art.show(miniArt, t, dp(48));
+
+        fullPlay.setImageDrawable(new Icon(icon, BG, 0.45f));
+        fullTitle.setText(t.title);
+        fullArtist.setText(t.artist);
+        fullStatus.setText(player.message.length() > 0 ? player.message
+                : player.sleepText().length() > 0 ? player.sleepText()
+                : (player.queue.index + 1) + " of " + player.queue.items.size());
+        boolean liked = player.store.isFavorite(t);
+        fullLike.setImageDrawable(new Icon(liked ? Icon.HEART_FILLED : Icon.HEART, liked ? ACCENT : TEXT, 0.55f));
+        fullSave.setVisibility(t.local ? View.GONE : View.VISIBLE);
+        fullShuffle.setImageDrawable(new Icon(Icon.SHUFFLE, player.queue.shuffle ? ACCENT : DIM, 0.5f));
+        fullRepeat.setImageDrawable(new Icon(player.repeat == Player.REPEAT_ONE ? Icon.REPEAT_ONE : Icon.REPEAT,
+                player.repeat == Player.REPEAT_OFF ? DIM : ACCENT, 0.5f));
+        if (full.getVisibility() == View.VISIBLE) art.show(fullArt, t, Math.min(720, getResources().getDisplayMetrics().widthPixels));
+        Track next = player.queue.next();
+        nextTitle.setText(next != null ? next.title + "  ·  " + next.artist
+                : player.findingSimilar() ? "Finding similar songs…" : "End of queue");
+        nextArt.setVisibility(next == null ? View.GONE : View.VISIBLE);
+        if (next != null) art.show(nextArt, next, dp(40));
+        if (upNext.getVisibility() == View.VISIBLE) {
+            upTracks.clear();
+            upTracks.addAll(player.queue.items);
+            upAdapter.notifyDataSetChanged();
+            autoplay.setChecked(player.store.autoplay());
+            upStatus.setText(player.findingSimilar() ? "Finding similar songs…"
+                    : count(upTracks.size()) + "  ·  ⋮ to move or remove");
+        }
+        showProgress();
+    }
+
+    private void showProgress() {
+        if (player.current() == null) return;
+        int position = player.position(), duration = player.duration();
+        float done = duration > 0 ? Math.min(1f, position / (float) duration) : 0;
+        miniProgress.setScaleX(done);
+        if (full.getVisibility() != View.VISIBLE) return;
+        total.setText(duration > 0 ? Track.time(duration / 1000) : "—:—");
+        seek.setSecondaryProgress(player.downloadedPercent() * 10);
+        if (!seeking) {
+            seek.setProgress((int) (done * 1000));
+            elapsed.setText(Track.time(position / 1000));
+        }
+    }
 }
