@@ -59,7 +59,8 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-\n    private static class Song {
+
+    private static class Song {
         long id; String title; String artist;
         Song(long i,String t,String a){id=i;title=t;artist=a;}
         Uri uri(){return Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,String.valueOf(id));}
@@ -252,7 +253,8 @@ public class MainActivity extends Activity {
             }
         }.execute();
     }
-\n    private String downloadAudio(String address,String videoId)throws Exception{
+
+    private String downloadAudio(String address,String videoId)throws Exception{
         HttpURLConnection c=null;
         java.io.File target=new java.io.File(getCacheDir(),"audio_"+videoId+".m4a");
         java.io.File temp=new java.io.File(getCacheDir(),"audio_"+videoId+".part");
