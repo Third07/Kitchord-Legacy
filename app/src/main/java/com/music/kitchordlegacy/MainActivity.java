@@ -52,10 +52,10 @@ public class MainActivity extends Activity {
         TrackAdapter(){super(MainActivity.this,android.R.layout.simple_list_item_1);}
         @Override public View getView(int position,View convert,android.view.ViewGroup parent){
             TextView row=(TextView)(convert==null?new TextView(MainActivity.this):convert);
-            row.setText(getItem(position));row.setTextSize(15);row.setTextColor(0xfff2f5f8);
-            row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(14,10,12,10);
-            row.setMinHeight(62);row.setMaxLines(2);
-            row.setBackgroundColor(0xff1c2430);
+            row.setText(getItem(position));row.setTextSize(15);row.setTextColor(0xffedf2f4);
+            row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(14,9,12,9);
+            row.setMinHeight(64);row.setMaxLines(2);row.setLineSpacing(2,1.0f);
+            row.setBackgroundColor(0xff101418);
             return row;
         }
     }
@@ -82,42 +82,104 @@ public class MainActivity extends Activity {
         else if(r==REQUEST_STORAGE){Toast.makeText(this,"Storage permission is needed for local music.",Toast.LENGTH_LONG).show();finish();}
     }
 
-    private void styleButton(Button b,String label){b.setText(label);b.setTextColor(0xffffffff);b.setTextSize(14);b.setAllCaps(false);b.setBackgroundColor(0xff00695c);b.setPadding(6,4,6,4);}
+    private android.graphics.drawable.GradientDrawable shape(int color,int radius){
+        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
+        d.setColor(color);d.setCornerRadius(radius);return d;
+    }
+    private void styleButton(Button b,String label){
+        b.setText(label);b.setTextColor(0xffffffff);b.setTextSize(13);b.setAllCaps(false);
+        b.setGravity(Gravity.CENTER);b.setPadding(8,4,8,4);b.setBackground(shape(0xff26343d,18));
+    }
     private TextView text(String value,int size,int color){
         TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;
     }
     private void buildUi(){
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(6,4,6,4);root.setBackgroundColor(0xff151515);
-        TextView title=text("KITCHORD LEGACY",22,0xffffffff);title.setGravity(Gravity.CENTER_VERTICAL);title.setPadding(4,0,4,0);root.addView(title,new LinearLayout.LayoutParams(-1,54));
-        nowPlaying=text("Choose a song",16,0xffeeeeee);nowPlaying.setGravity(Gravity.CENTER_VERTICAL);nowPlaying.setSingleLine(true);nowPlaying.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(nowPlaying,new LinearLayout.LayoutParams(-1,36));
-        status=text("Ready",13,0xff80cbc4);status.setSingleLine(true);status.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(status,new LinearLayout.LayoutParams(-1,28));
-        LinearLayout tabs=new LinearLayout(this);
-        Button localTab=new Button(this);styleButton(localTab,"LOCAL MUSIC");tabs.addView(localTab,new LinearLayout.LayoutParams(0,48,1));
-        Button onlineTab=new Button(this);styleButton(onlineTab,"ONLINE");tabs.addView(onlineTab,new LinearLayout.LayoutParams(0,48,1));
-        root.addView(tabs);
-        localPanel=new LinearLayout(this);localPanel.setOrientation(LinearLayout.VERTICAL);
-        TextView localHeading=text("Songs on this phone",13,0xff80cbc4);localPanel.addView(localHeading,new LinearLayout.LayoutParams(-1,32));
-        localList=new ListView(this);localAdapter=new TrackAdapter();localList.setAdapter(localAdapter);localList.setDivider(new android.graphics.drawable.ColorDrawable(0xff354052));localList.setDividerHeight(1);localList.setSelector(android.R.drawable.list_selector_background);
-        localPanel.addView(localList,new LinearLayout.LayoutParams(-1,0,1));
-        onlinePanel=new LinearLayout(this);onlinePanel.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout searchRow=new LinearLayout(this);
-        searchBox=new EditText(this);searchBox.setSingleLine(true);searchBox.setImeOptions(EditorInfo.IME_ACTION_SEARCH);searchBox.setTextColor(0xffffffff);searchBox.setHintTextColor(0xffaaaaaa);searchBox.setHint("Search songs or artists");
-        searchRow.addView(searchBox,new LinearLayout.LayoutParams(0,50,1));
-        Button search=new Button(this);styleButton(search,"SEARCH");searchRow.addView(search,new LinearLayout.LayoutParams(-2,50));onlinePanel.addView(searchRow);
-        onlineList=new ListView(this);onlineAdapter=new TrackAdapter();onlineList.setAdapter(onlineAdapter);onlineList.setDivider(new android.graphics.drawable.ColorDrawable(0xff354052));onlineList.setDividerHeight(1);onlineList.setSelector(android.R.drawable.list_selector_background);
-        onlinePanel.addView(onlineList,new LinearLayout.LayoutParams(-1,0,1));
-        root.addView(localPanel,new LinearLayout.LayoutParams(-1,0,1));root.addView(onlinePanel,new LinearLayout.LayoutParams(-1,0,1));onlinePanel.setVisibility(View.GONE);
-        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);controls.setPadding(0,4,0,0);
-        Button prev=new Button(this);styleButton(prev,"PREV");controls.addView(prev,new LinearLayout.LayoutParams(0,52,1));
-        playPause=new Button(this);styleButton(playPause,"PLAY / PAUSE");controls.addView(playPause,new LinearLayout.LayoutParams(0,52,2));
-        Button next=new Button(this);styleButton(next,"NEXT");controls.addView(next,new LinearLayout.LayoutParams(0,52,1));
-        root.addView(controls,new LinearLayout.LayoutParams(-1,58));
-        downloadButton=new Button(this);styleButton(downloadButton,"DOWNLOAD SELECTED SONG");downloadButton.setTextSize(13);
-        root.addView(downloadButton,new LinearLayout.LayoutParams(-1,44));setContentView(root);
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(14,8,14,8);root.setBackgroundColor(0xff101418);
 
-        localTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showingOnline=false;localPanel.setVisibility(View.VISIBLE);onlinePanel.setVisibility(View.GONE);}});
-        onlineTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showingOnline=true;localPanel.setVisibility(View.GONE);onlinePanel.setVisibility(View.VISIBLE);}});
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView brand=text("kitchord",27,0xfff5f7fa);brand.setTypeface(null,1);
+        header.addView(brand,new LinearLayout.LayoutParams(0,52,1));
+        TextView dot=text("●",13,0xff22c7a5);header.addView(dot);
+        TextView legacy=text("  LEGACY",10,0xff9aa8b2);legacy.setGravity(Gravity.CENTER_VERTICAL);header.addView(legacy);
+        root.addView(header,new LinearLayout.LayoutParams(-1,52));
+
+        LinearLayout playingCard=new LinearLayout(this);playingCard.setOrientation(LinearLayout.VERTICAL);
+        playingCard.setPadding(14,10,14,10);playingCard.setBackground(shape(0xff202a31,16));
+        TextView eyebrow=text("NOW PLAYING",10,0xff25c7a5);eyebrow.setTypeface(null,1);
+        playingCard.addView(eyebrow,new LinearLayout.LayoutParams(-1,20));
+        nowPlaying=text("Choose a song",17,0xffffffff);nowPlaying.setSingleLine(true);
+        nowPlaying.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        playingCard.addView(nowPlaying,new LinearLayout.LayoutParams(-1,30));
+        status=text("Your music, in one place",12,0xffaab7bf);status.setSingleLine(true);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        playingCard.addView(status,new LinearLayout.LayoutParams(-1,22));
+        LinearLayout.LayoutParams cardLp=new LinearLayout.LayoutParams(-1,-2);cardLp.bottomMargin=12;
+        root.addView(playingCard,cardLp);
+
+        LinearLayout tabs=new LinearLayout(this);tabs.setPadding(4,4,4,4);tabs.setBackground(shape(0xff202a31,22));
+        Button localTab=new Button(this);styleButton(localTab,"MY LIBRARY");
+        localTab.setBackground(shape(0xff087f70,18));
+        tabs.addView(localTab,new LinearLayout.LayoutParams(0,42,1));
+        Button onlineTab=new Button(this);styleButton(onlineTab,"DISCOVER");
+        tabs.addView(onlineTab,new LinearLayout.LayoutParams(0,42,1));
+        LinearLayout.LayoutParams tabsLp=new LinearLayout.LayoutParams(-1,-2);tabsLp.bottomMargin=10;
+        root.addView(tabs,tabsLp);
+
+        localPanel=new LinearLayout(this);localPanel.setOrientation(LinearLayout.VERTICAL);
+        TextView localHeading=text("On this device",15,0xffe7edf0);localHeading.setTypeface(null,1);
+        localPanel.addView(localHeading,new LinearLayout.LayoutParams(-1,34));
+        localList=new ListView(this);localAdapter=new TrackAdapter();localList.setAdapter(localAdapter);
+        localList.setDivider(new android.graphics.drawable.ColorDrawable(0xff2b363d));localList.setDividerHeight(1);
+        localList.setCacheColorHint(0x00000000);localList.setBackgroundColor(0xff101418);
+        localPanel.addView(localList,new LinearLayout.LayoutParams(-1,0,1));
+
+        onlinePanel=new LinearLayout(this);onlinePanel.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout searchRow=new LinearLayout(this);searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchBox=new EditText(this);searchBox.setSingleLine(true);searchBox.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        searchBox.setTextColor(0xffffffff);searchBox.setHintTextColor(0xff8c9aa3);searchBox.setHint("Artist, song or album");
+        searchBox.setTextSize(14);searchBox.setPadding(14,0,10,0);searchBox.setBackground(shape(0xff202a31,18));
+        searchRow.addView(searchBox,new LinearLayout.LayoutParams(0,46,1));
+        Button search=new Button(this);styleButton(search,"SEARCH");search.setBackground(shape(0xff087f70,18));
+        LinearLayout.LayoutParams searchLp=new LinearLayout.LayoutParams(92,46);searchLp.leftMargin=8;
+        searchRow.addView(search,searchLp);onlinePanel.addView(searchRow);
+        onlineList=new ListView(this);onlineAdapter=new TrackAdapter();onlineList.setAdapter(onlineAdapter);
+        onlineList.setDivider(new android.graphics.drawable.ColorDrawable(0xff2b363d));onlineList.setDividerHeight(1);
+        onlineList.setCacheColorHint(0x00000000);onlineList.setBackgroundColor(0xff101418);
+        LinearLayout.LayoutParams onlineListLp=new LinearLayout.LayoutParams(-1,0,1);onlineListLp.topMargin=8;
+        onlinePanel.addView(onlineList,onlineListLp);
+
+        root.addView(localPanel,new LinearLayout.LayoutParams(-1,0,1));
+        root.addView(onlinePanel,new LinearLayout.LayoutParams(-1,0,1));onlinePanel.setVisibility(View.GONE);
+
+        LinearLayout playerCard=new LinearLayout(this);playerCard.setOrientation(LinearLayout.VERTICAL);
+        playerCard.setPadding(8,8,8,8);playerCard.setBackground(shape(0xff202a31,18));
+        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);
+        Button prev=new Button(this);styleButton(prev,"|◀");controls.addView(prev,new LinearLayout.LayoutParams(0,48,1));
+        playPause=new Button(this);styleButton(playPause,"▶  PLAY");playPause.setTextSize(14);
+        playPause.setBackground(shape(0xff087f70,22));controls.addView(playPause,new LinearLayout.LayoutParams(0,48,2));
+        Button next=new Button(this);styleButton(next,"▶|");controls.addView(next,new LinearLayout.LayoutParams(0,48,1));
+        playerCard.addView(controls);
+        downloadButton=new Button(this);styleButton(downloadButton,"↓  DOWNLOAD TO PHONE");
+        downloadButton.setTextSize(12);
+        LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(-1,38);dl.topMargin=5;
+        playerCard.addView(downloadButton,dl);
+        LinearLayout.LayoutParams playerLp=new LinearLayout.LayoutParams(-1,-2);playerLp.topMargin=8;
+        root.addView(playerCard,playerLp);
+        setContentView(root);
+
+        localTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
+            showingOnline=false;localPanel.setVisibility(View.VISIBLE);onlinePanel.setVisibility(View.GONE);
+            localTab.setBackground(shape(0xff087f70,18));onlineTab.setBackground(shape(0xff202a31,18));
+            downloadButton.setVisibility(View.GONE);
+        }});
+        onlineTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
+            showingOnline=true;localPanel.setVisibility(View.GONE);onlinePanel.setVisibility(View.VISIBLE);
+            onlineTab.setBackground(shape(0xff087f70,18));localTab.setBackground(shape(0xff202a31,18));
+            downloadButton.setVisibility(View.VISIBLE);
+        }});
+        downloadButton.setVisibility(View.GONE);
         search.setOnClickListener(new View.OnClickListener(){public void onClick(View v){hideKeyboard();String q=searchBox.getText().toString().trim();if(q.length()>0)searchOnline(q);}});
         searchBox.setOnEditorActionListener(new TextView.OnEditorActionListener(){public boolean onEditorAction(TextView v,int actionId,android.view.KeyEvent event){if(actionId==EditorInfo.IME_ACTION_SEARCH){hideKeyboard();String q=searchBox.getText().toString().trim();if(q.length()>0)searchOnline(q);return true;}return false;}});
         localList.setOnItemClickListener(new AdapterView.OnItemClickListener(){public void onItemClick(AdapterView<?> a,View v,int p,long id){playLocal(p);}});
