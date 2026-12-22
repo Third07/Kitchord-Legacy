@@ -1,0 +1,27 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_back"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingLeft="12dp"
+    android:paddingRight="4dp">
+    <LinearLayout
+        android:id="@+id/widget_text"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="vertical">
+        <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:ellipsize="end" android:singleLine="true" android:textColor="#f2f5f7" android:textSize="14sp" android:textStyle="bold" />
+        <TextView android:id="@+id/widget_artist" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:ellipsize="end" android:singleLine="true" android:textColor="#8d9aa5" android:textSize="12sp" />
+    </LinearLayout>
+    <ImageButton android:id="@+id/widget_prev" android:layout_width="44dp" android:layout_height="48dp"
+        android:background="@android:color/transparent" android:contentDescription="Previous" android:src="@android:drawable/ic_media_previous" />
+    <ImageButton android:id="@+id/widget_play" android:layout_width="44dp" android:layout_height="48dp"
+        android:background="@android:color/transparent" android:contentDescription="Play or pause" android:src="@android:drawable/ic_media_play" />
+    <ImageButton android:id="@+id/widget_next" android:layout_width="44dp" android:layout_height="48dp"
+        android:background="@android:color/transparent" android:contentDescription="Next" android:src="@android:drawable/ic_media_next" />
+</LinearLayout>

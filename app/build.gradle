@@ -5,8 +5,9 @@ android {
     defaultConfig {
         applicationId 'com.music.kitchordlegacy'
         minSdkVersion 19
-        targetSdkVersion 28
-        versionCode 8
-        versionName '0.8-responsive-ui'
+        // 25 keeps background playback simple on newer phones (no notification channels).
+        targetSdkVersion 25
+        versionCode 14
+        versionName '1.5'
     }
 }
