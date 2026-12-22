@@ -119,10 +119,10 @@ public class MainActivity extends Activity {
         root.addView(playingCard,cardLp);
 
         LinearLayout tabs=new LinearLayout(this);tabs.setPadding(4,4,4,4);tabs.setBackground(shape(0xff202a31,22));
-        Button localTab=new Button(this);styleButton(localTab,"MY LIBRARY");
+        final Button localTab=new Button(this);styleButton(localTab,"MY LIBRARY");
         localTab.setBackground(shape(0xff087f70,18));
         tabs.addView(localTab,new LinearLayout.LayoutParams(0,42,1));
-        Button onlineTab=new Button(this);styleButton(onlineTab,"DISCOVER");
+        final Button onlineTab=new Button(this);styleButton(onlineTab,"DISCOVER");
         tabs.addView(onlineTab,new LinearLayout.LayoutParams(0,42,1));
         LinearLayout.LayoutParams tabsLp=new LinearLayout.LayoutParams(-1,-2);tabsLp.bottomMargin=10;
         root.addView(tabs,tabsLp);
